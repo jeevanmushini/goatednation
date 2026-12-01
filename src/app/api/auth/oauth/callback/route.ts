@@ -1,8 +1,16 @@
 import { NextRequest, NextResponse } from 'next/server';
+import crypto from 'crypto';
 import { findOrCreateOAuthUser, findUserByEmail } from '../../../../../lib/auth/userDb';
 import { signJwt } from '../../../../../lib/auth/jwt';
 import { UserRole } from '../../../../../types/auth';
 import { sendWelcomeEmail } from '../../../../../lib/email/mailer';
+import { getSettingFromNeon } from '../../../../../lib/db/neon';
+
+const OAUTH_STATE_SECRET =
+  process.env.JWT_SECRET ||
+  (process.env.NODE_ENV === 'production'
+    ? ''
+    : 'goated-nation-tokyo-jwt-super-secret-key-2026-secure');
 
 export async function GET(req: NextRequest) {
   const searchParams = req.nextUrl.searchParams;
@@ -21,41 +29,53 @@ export async function GET(req: NextRequest) {
     );
   }
 
-  if (!code) {
-    return NextResponse.redirect(`${siteUrl}/login?error=OAuthCodeMissing`);
+  if (!code || !state) {
+    return NextResponse.redirect(`${siteUrl}/login?error=OAuthCodeOrStateMissing`);
   }
 
-  // Parse state data (cryptographically validated structure)
-  // All public social logins default strictly to CUSTOMER role for new accounts.
-  // Existing users retain their database-assigned role via findOrCreateOAuthUser.
-  const role: UserRole = 'CUSTOMER';
+  // 1. Verify HMAC-signed state + httpOnly nonce cookie (SEC-06)
+  const expectedNonce = req.cookies.get('oauth_nonce')?.value;
   let redirectTo = '/';
+  const role: UserRole = 'CUSTOMER';
 
-  if (state) {
-    try {
-      const parsed = JSON.parse(Buffer.from(state, 'base64url').toString('utf8'));
-      if (parsed.redirect && typeof parsed.redirect === 'string') {
-        // Enforce safe relative redirect to prevent open-redirect vulnerabilities
-        if (parsed.redirect.startsWith('/') && !parsed.redirect.startsWith('//')) {
-          redirectTo = parsed.redirect;
-        }
-      }
-    } catch {
-      // Ignore parse error, use safe defaults
+  try {
+    const [payloadB64, sigB64] = state.split('.');
+    if (!payloadB64 || !sigB64 || !OAUTH_STATE_SECRET) {
+      return NextResponse.redirect(`${siteUrl}/login?error=InvalidOAuthState`);
     }
+    const expectedSig = crypto
+      .createHmac('sha256', OAUTH_STATE_SECRET)
+      .update(payloadB64)
+      .digest('base64url');
+    const sigBuf = Buffer.from(sigB64);
+    const expBuf = Buffer.from(expectedSig);
+    if (sigBuf.length !== expBuf.length || !crypto.timingSafeEqual(sigBuf, expBuf)) {
+      return NextResponse.redirect(`${siteUrl}/login?error=InvalidOAuthState`);
+    }
+
+    const parsed = JSON.parse(Buffer.from(payloadB64, 'base64url').toString('utf8'));
+    if (!expectedNonce || parsed.nonce !== expectedNonce) {
+      return NextResponse.redirect(`${siteUrl}/login?error=OAuthCsrfMismatch`);
+    }
+    if (parsed.redirect && typeof parsed.redirect === 'string') {
+      if (parsed.redirect.startsWith('/') && !parsed.redirect.startsWith('//')) {
+        redirectTo = parsed.redirect;
+      }
+    }
+  } catch {
+    return NextResponse.redirect(`${siteUrl}/login?error=InvalidOAuthState`);
   }
 
   try {
-    const clientId = process.env.GOOGLE_CLIENT_ID?.trim();
-    const clientSecret = process.env.GOOGLE_CLIENT_SECRET?.trim();
-    
-    // Server-controlled redirect URI to prevent state-injection attacks
-    const customCallback = process.env.GOOGLE_CALLBACK_URL?.trim() || process.env.GOOGLE_REDIRECT_URI?.trim();
-    const redirectUri =
-      customCallback ||
-      `${siteUrl}/api/auth/oauth/callback`;
+    const clientId =
+      process.env.GOOGLE_CLIENT_ID?.trim() || (await getSettingFromNeon('GOOGLE_CLIENT_ID'))?.trim();
+    const clientSecret =
+      process.env.GOOGLE_CLIENT_SECRET?.trim() || (await getSettingFromNeon('GOOGLE_CLIENT_SECRET'))?.trim();
 
-    // 1. Exchange authorization code for Google access token
+    const customCallback =
+      process.env.GOOGLE_CALLBACK_URL?.trim() || process.env.GOOGLE_REDIRECT_URI?.trim();
+    const redirectUri = customCallback || `${siteUrl}/api/auth/oauth/callback`;
+
     const tokenRes = await fetch('https://oauth2.googleapis.com/token', {
       method: 'POST',
       headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
@@ -76,22 +96,29 @@ export async function GET(req: NextRequest) {
       );
     }
 
-    // 2. Fetch authenticated user profile from Google
     const userRes = await fetch('https://www.googleapis.com/oauth2/v2/userinfo', {
       headers: { Authorization: `Bearer ${tokenData.access_token}` },
     });
     const userData = await userRes.json();
 
     const email = userData.email;
-    const name = userData.name || userData.email.split('@')[0];
+    const name = userData.name || (email ? email.split('@')[0] : 'Collector');
     const avatar = userData.picture || '';
 
-    if (!email) {
-      return NextResponse.redirect(`${siteUrl}/login?error=EmailNotFound`);
+    // Require verified email from Google (SEC-06)
+    if (!email || userData.verified_email !== true) {
+      return NextResponse.redirect(`${siteUrl}/login?error=EmailNotVerified`);
     }
 
-    // 3. Find or create user in user database
     const existingUser = await findUserByEmail(email);
+
+    // Disallow auto-linking OAuth onto ADMIN accounts unless provider is already google (SEC-06)
+    if (existingUser && existingUser.role === 'ADMIN' && existingUser.provider !== 'google') {
+      return NextResponse.redirect(
+        `${siteUrl}/login?error=AdminPasswordLoginRequired`
+      );
+    }
+
     const user = await findOrCreateOAuthUser({
       email,
       name,
@@ -108,7 +135,6 @@ export async function GET(req: NextRequest) {
       }
     }
 
-    // 4. Generate signed JWT token
     const token = signJwt({
       id: user.id,
       email: user.email,
@@ -118,32 +144,19 @@ export async function GET(req: NextRequest) {
       provider: user.provider,
     });
 
-    // 5. Create redirect response and set secure auth_token cookie
-    const targetUrl =
-      redirectTo && !redirectTo.startsWith('/login')
-        ? redirectTo
-        : user.role === 'ADMIN'
-        ? '/admin'
-        : '/';
-
-    const response = NextResponse.redirect(new URL(targetUrl, siteUrl));
-
-    response.cookies.set({
-      name: 'auth_token',
-      value: token,
+    const redirectResponse = NextResponse.redirect(`${siteUrl}${redirectTo}`);
+    redirectResponse.cookies.delete('oauth_nonce');
+    redirectResponse.cookies.set('auth_token', token, {
       httpOnly: true,
       secure: process.env.NODE_ENV === 'production',
       sameSite: 'lax',
       path: '/',
-      maxAge: 60 * 60 * 24 * 7, // 7 days
+      maxAge: 7 * 24 * 60 * 60,
     });
 
-    return response;
-  } catch (error: unknown) {
-    const message = error instanceof Error ? error.message : 'Unknown error during Google OAuth';
-    console.error('[Google OAuth Callback Error]', message);
-    return NextResponse.redirect(
-      `${siteUrl}/login?error=OAuthFailed&details=${encodeURIComponent(message)}`
-    );
+    return redirectResponse;
+  } catch (err) {
+    console.error('[OAuth Callback] Exception:', err);
+    return NextResponse.redirect(`${siteUrl}/login?error=OAuthAuthenticationFailed`);
   }
 }

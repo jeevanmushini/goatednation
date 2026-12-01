@@ -205,7 +205,11 @@ export const CartDrawer: React.FC = () => {
                   <div className="flex items-center justify-between bg-white px-3 py-2 rounded-lg border border-[#16A34A]/40 text-xs">
                     <span className="flex items-center text-[#16A34A] font-mono font-medium">
                       <Tag className="w-3.5 h-3.5 mr-1" />
-                      {appliedCoupon.code} applied ({appliedCoupon.discountPercentage}% OFF)
+                      {appliedCoupon.code} applied (
+                      {appliedCoupon.discountType === 'FLAT'
+                        ? `₹${appliedCoupon.discountValue} OFF`
+                        : `${appliedCoupon.discountValue ?? appliedCoupon.discountPercentage}% OFF`}
+                      )
                     </span>
                     <button
                       onClick={removeCoupon}

@@ -105,30 +105,26 @@ export async function POST(req: NextRequest) {
 
 export async function GET(req: NextRequest) {
   try {
-    const { searchParams } = new URL(req.url);
-    const queryEmail = searchParams.get('email');
-
     const token =
       req.cookies.get('auth_token')?.value ||
       req.headers.get('authorization')?.replace(/^Bearer\s+/i, '');
 
-    let userEmail: string | null = null;
-    if (token) {
-      const payload = verifyJwt(token);
-      if (payload && payload.email) {
-        userEmail = payload.email;
-      }
-    }
-
-    const targetEmail = userEmail || queryEmail;
-    if (!targetEmail) {
+    if (!token) {
       return NextResponse.json(
-        { success: false, error: 'Customer email or authentication required.' },
+        { success: false, error: 'Authentication required to view support tickets.' },
         { status: 401 }
       );
     }
 
-    const tickets = await getTicketsForUserFromNeon(targetEmail);
+    const payload = verifyJwt(token);
+    if (!payload || !payload.email) {
+      return NextResponse.json(
+        { success: false, error: 'Invalid or expired session.' },
+        { status: 401 }
+      );
+    }
+
+    const tickets = await getTicketsForUserFromNeon(payload.email);
 
     return NextResponse.json({
       success: true,

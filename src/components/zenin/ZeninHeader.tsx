@@ -62,15 +62,16 @@ export const ZeninHeader: React.FC = () => {
     }
   }, [checkAuth]);
 
-  // Close menus and drawer on route change (BUG-20 Fix)
-  const [prevPathname, setPrevPathname] = useState(pathname);
-  if (prevPathname !== pathname) {
-    setPrevPathname(pathname);
-    setIsMobileMenuOpen(false);
-    setIsCategoriesOpen(false);
-    setIsSearchOpen(false);
-    setIsUserMenuOpen(false);
-  }
+  // Close menus and drawer on route change
+  useEffect(() => {
+    const id = requestAnimationFrame(() => {
+      setIsMobileMenuOpen(false);
+      setIsCategoriesOpen(false);
+      setIsSearchOpen(false);
+      setIsUserMenuOpen(false);
+    });
+    return () => cancelAnimationFrame(id);
+  }, [pathname]);
 
   // Close user dropdown on outside click
   useEffect(() => {
@@ -161,7 +162,9 @@ export const ZeninHeader: React.FC = () => {
               >
                 <button
                   type="button"
-                  className="flex items-center space-x-1 text-[#555555] hover:text-black transition-colors"
+                  onClick={() => setIsCategoriesOpen((prev) => !prev)}
+                  aria-expanded={isCategoriesOpen}
+                  className="flex items-center space-x-1 text-[#555555] hover:text-black transition-colors cursor-pointer"
                 >
                   <span>Categories</span>
                   <ChevronDown className="w-3.5 h-3.5" />

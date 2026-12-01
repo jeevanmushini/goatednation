@@ -15,13 +15,24 @@ const CATEGORY_NAMES: Record<string, string> = {
   BULK_GENERAL: 'Bulk Orders & General Inquiries',
 };
 
+function escapeHtml(str: string): string {
+  return String(str || '')
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;');
+}
+
 /**
  * Zenin Tokyo Streetwear Ticket Created Notification Template
  */
 export function getTicketCreatedEmailHtml({ ticket }: TicketCreatedEmailParams): string {
   const appUrl = process.env.NEXT_PUBLIC_APP_URL || process.env.SITE_URL || 'https://goatednation.com';
-  const customerName = ticket.customerName.toUpperCase();
-  const categoryLabel = CATEGORY_NAMES[ticket.category] || ticket.category;
+  const customerName = escapeHtml(ticket.customerName.toUpperCase());
+  const categoryLabel = CATEGORY_NAMES[ticket.category] || escapeHtml(ticket.category);
+  const safeOrderId = ticket.orderId ? escapeHtml(ticket.orderId) : '';
+  const safeMessage = escapeHtml(ticket.initialMessage).replace(/\n/g, '<br>');
   const token = generateTicketAccessToken(ticket.id, ticket.customerEmail);
   const ticketUrl = `${appUrl}/support/${ticket.id}?token=${token}`;
 
@@ -69,13 +80,13 @@ export function getTicketCreatedEmailHtml({ ticket }: TicketCreatedEmailParams):
                 ${categoryLabel}
               </td>
             </tr>
-            ${ticket.orderId ? `
+            ${safeOrderId ? `
             <tr>
               <td style="padding-bottom: 10px; font-family: 'Courier New', Courier, monospace; font-size: 11px; color: #888888; text-transform: uppercase;">
                 ORDER REFERENCE:
               </td>
               <td style="padding-bottom: 10px; font-family: 'Courier New', Courier, monospace; font-size: 12px; font-weight: 700; color: #000000;">
-                #${ticket.orderId}
+                #${safeOrderId}
               </td>
             </tr>
             ` : ''}
@@ -107,7 +118,7 @@ export function getTicketCreatedEmailHtml({ ticket }: TicketCreatedEmailParams):
 
           <div style="margin-top: 14px; padding-top: 14px; border-top: 1px solid #EEEEEE; font-family: -apple-system, BlinkMacSystemFont, sans-serif; font-size: 12px; line-height: 1.6; color: #555555;">
             <strong style="color: #000000; font-family: 'Courier New', Courier, monospace; font-size: 11px; text-transform: uppercase; display: block; margin-bottom: 4px;">INITIAL INQUIRY:</strong>
-            ${ticket.initialMessage.replace(/\n/g, '<br>')}
+            ${safeMessage}
           </div>
         </td>
       </tr>

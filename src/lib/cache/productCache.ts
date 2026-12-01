@@ -18,6 +18,8 @@ interface MemoryCacheEntry<T> {
 
 const memoryCache = new Map<string, MemoryCacheEntry<unknown>>();
 
+const MAX_MEMORY_CACHE_ENTRIES = 200;
+
 function getMemoryCache<T>(key: string): T | null {
   const entry = memoryCache.get(key);
   if (!entry) return null;
@@ -25,10 +27,19 @@ function getMemoryCache<T>(key: string): T | null {
     memoryCache.delete(key);
     return null;
   }
+  // Refresh LRU order
+  memoryCache.delete(key);
+  memoryCache.set(key, entry);
   return entry.data as T;
 }
 
 function setMemoryCache<T>(key: string, data: T, ttlSeconds: number): void {
+  if (memoryCache.has(key)) {
+    memoryCache.delete(key);
+  } else if (memoryCache.size >= MAX_MEMORY_CACHE_ENTRIES) {
+    const oldestKey = memoryCache.keys().next().value;
+    if (oldestKey) memoryCache.delete(oldestKey);
+  }
   memoryCache.set(key, {
     data,
     expiresAt: Date.now() + ttlSeconds * 1000,
@@ -79,14 +90,13 @@ async function redisSet<T>(key: string, value: T, ttlSeconds: number): Promise<b
   if (!config) return false;
 
   try {
-    const serialized = JSON.stringify(value);
     const res = await fetch(`${config.url}/set/${encodeURIComponent(key)}?ex=${ttlSeconds}`, {
       method: 'POST',
       headers: {
         Authorization: `Bearer ${config.token}`,
         'Content-Type': 'application/json',
       },
-      body: JSON.stringify(serialized),
+      body: JSON.stringify(value),
     });
     return res.ok;
   } catch (err) {
@@ -213,6 +223,26 @@ export async function invalidateProductCache(slug?: string): Promise<void> {
     delMemoryCache(k);
   }
 
-  // 2. Purge Upstash Redis
+  // 2. Purge Upstash Redis (including any gn:product:* keys)
+  const config = getRedisConfig();
+  if (config) {
+    try {
+      const scanRes = await fetch(`${config.url}/keys/gn:product:*`, {
+        headers: { Authorization: `Bearer ${config.token}` },
+      });
+      if (scanRes.ok) {
+        const scanJson = await scanRes.json();
+        if (Array.isArray(scanJson?.result)) {
+          for (const k of scanJson.result) {
+            if (typeof k === 'string' && !keysToPurge.includes(k)) {
+              keysToPurge.push(k);
+            }
+          }
+        }
+      }
+    } catch {
+      // ignore key scan error
+    }
+  }
   await redisDel(keysToPurge);
 }

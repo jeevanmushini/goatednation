@@ -211,9 +211,11 @@ export const ZeninHeroFloatingPants: React.FC<ZeninHeroFloatingPantsProps> = ({ 
     }
   };
 
-  // Keyboard navigation
+  // Keyboard navigation (ignored when user is typing in an input/textarea/select)
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
+      const tag = (e.target as HTMLElement | null)?.tagName;
+      if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;
       if (e.key === 'ArrowRight') slideNext();
       if (e.key === 'ArrowLeft') slidePrev();
     };

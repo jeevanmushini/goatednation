@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState, useEffect, Suspense } from 'react';
+import React, { useState, useEffect, useRef, Suspense } from 'react';
 import Link from 'next/link';
 import Image from 'next/image';
 import { useSearchParams } from 'next/navigation';
@@ -17,6 +17,7 @@ import {
   CheckCircle2,
 } from 'lucide-react';
 import { useCartStore } from '../../stores/cartStore';
+import { useCmsStore } from '../../lib/cms/cmsStore';
 import { ZeninAnnouncementBar } from '../../components/zenin/ZeninAnnouncementBar';
 import { ZeninHeader } from '../../components/zenin/ZeninHeader';
 import { ZeninFooter } from '../../components/zenin/ZeninFooter';
@@ -46,9 +47,13 @@ function CartContent() {
   const [couponInput, setCouponInput] = useState('');
   const [isCheckoutOpen, setIsCheckoutOpen] = useState(false);
 
-  // 1-Click Abandoned Cart Restoration
+  const settings = useCmsStore((state) => state.settings);
+  const restoredRef = useRef<string | null>(null);
+
+  // 1-Click Abandoned Cart Restoration (guarded against StrictMode double-execution)
   useEffect(() => {
-    if (!restoreId) return;
+    if (!restoreId || restoredRef.current === restoreId) return;
+    restoredRef.current = restoreId;
 
     fetch(`/api/cart/abandoned?id=${restoreId}`)
       .then((res) => res.json())
@@ -64,7 +69,7 @@ function CartContent() {
               originalPrice: item.price,
               image: item.image || 'https://images.unsplash.com/photo-1578632767115-351597cf2477?w=150&auto=format&fit=crop&q=80',
               quantity: item.quantity || 1,
-              size: (item.size as any) || 'L',
+              size: (item.size as 'S' | 'M' | 'L' | 'XL' | 'XXL') || 'L',
               color: item.color || 'Onyx Black',
             }, false);
           }
@@ -80,7 +85,7 @@ function CartContent() {
   const total = getTotal();
   const itemCount = getItemCount();
 
-  const freeShippingThreshold = 999;
+  const freeShippingThreshold = settings?.freeShippingThreshold || 999;
   const progressPercent = Math.min(100, Math.round((subtotal / freeShippingThreshold) * 100));
   const amountRemaining = Math.max(0, freeShippingThreshold - subtotal);
 
@@ -249,7 +254,11 @@ function CartContent() {
                     <div className="flex items-center justify-between bg-white px-3.5 py-2.5 rounded border border-[#16A34A] text-xs font-mono">
                       <span className="flex items-center text-[#16A34A]">
                         <Tag className="w-4 h-4 mr-1.5" />
-                        {appliedCoupon.code} applied ({appliedCoupon.discountPercentage}% OFF)
+                        {appliedCoupon.code} applied (
+                        {appliedCoupon.discountType === 'FLAT'
+                          ? `₹${appliedCoupon.discountValue} OFF`
+                          : `${appliedCoupon.discountValue ?? appliedCoupon.discountPercentage}% OFF`}
+                        )
                       </span>
                       <button
                         onClick={removeCoupon}

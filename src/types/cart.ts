@@ -17,6 +17,9 @@ export interface CartItem {
 export interface CouponDiscount {
   code: string;
   discountPercentage: number;
+  discountType?: 'PERCENT' | 'FLAT';
+  discountValue?: number;
+  maxDiscountAmount?: number | null;
   description: string;
 }
 

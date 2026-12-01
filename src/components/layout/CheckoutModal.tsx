@@ -37,12 +37,14 @@ interface CheckoutModalProps {
 }
 
 export const CheckoutModal: React.FC<CheckoutModalProps> = ({ isOpen, onClose }) => {
-  const { items, getSubtotal, getDiscount, getShipping, getTotal, clearCart } = useCartStore();
+  const { items, appliedCoupon, getSubtotal, getDiscount, getShipping, getTotal, clearCart } = useCartStore();
+  const couponCode = appliedCoupon?.code;
   const { user } = useAuthStore();
 
   const [step, setStep] = useState<'details' | 'payment' | 'success'>('details');
   const [loading, setLoading] = useState(false);
   const [statusMessage, setStatusMessage] = useState('');
+  const [checkoutError, setCheckoutError] = useState<string | null>(null);
 
   // Form states - real empty inputs or user profile (no hardcoded demo credentials)
   const [name, setName] = useState(user?.name || '');
@@ -57,10 +59,12 @@ export const CheckoutModal: React.FC<CheckoutModalProps> = ({ isOpen, onClose })
 
   // Pre-fill user profile if logged in or changed
   useEffect(() => {
-    if (user) {
+    if (!user) return;
+    const id = requestAnimationFrame(() => {
       if (user.name) setName((prev) => prev || user.name);
       if (user.email) setEmail((prev) => prev || user.email);
-    }
+    });
+    return () => cancelAnimationFrame(id);
   }, [user]);
 
   // Completed order states from APIs
@@ -94,10 +98,14 @@ export const CheckoutModal: React.FC<CheckoutModalProps> = ({ isOpen, onClose })
     if (!isOpen || !email || !email.includes('@') || items.length === 0) return;
 
     const timer = setTimeout(() => {
+      const existingId =
+        typeof window !== 'undefined' ? sessionStorage.getItem('gn_abandoned_cart_id') || undefined : undefined;
+
       fetch('/api/cart/abandoned', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
+          id: existingId,
           email,
           name: name || undefined,
           phone: phone || undefined,
@@ -112,7 +120,14 @@ export const CheckoutModal: React.FC<CheckoutModalProps> = ({ isOpen, onClose })
           })),
           totalAmount: getTotal(),
         }),
-      }).catch(() => {});
+      })
+        .then((r) => r.json())
+        .then((d) => {
+          if (d?.cartId && typeof window !== 'undefined') {
+            sessionStorage.setItem('gn_abandoned_cart_id', d.cartId);
+          }
+        })
+        .catch(() => {});
     }, 1500);
 
     return () => clearTimeout(timer);
@@ -147,6 +162,8 @@ export const CheckoutModal: React.FC<CheckoutModalProps> = ({ isOpen, onClose })
         paymentMethod: paymentMethod === 'cod' ? 'COD' : 'Prepaid',
         subtotal: getSubtotal(),
         shippingCharge: getShipping(),
+        discount: getDiscount(),
+        couponCode: couponCode || undefined,
         items: items.map((i) => ({
           name: i.title,
           sku: `${i.productId}-${i.size}`,
@@ -157,20 +174,27 @@ export const CheckoutModal: React.FC<CheckoutModalProps> = ({ isOpen, onClose })
     });
 
     const shipData = await shipRes.json();
-    const generatedAwb =
-      shipData.data?.awb_code || `SR${Math.floor(100000000 + Math.random() * 900000000)}IN`;
-    const assignedCourier = shipData.data?.courier_name || 'Bluedart Express Air';
+    if (!shipRes.ok || !shipData.success) {
+      throw new Error(shipData.error || 'Shiprocket rejected the shipment booking. Please verify your address and phone number.');
+    }
+
+    const generatedAwb = shipData.data?.awbCode || 'Pending Assignment';
+    const assignedCourier = shipData.data?.courierName || 'Shiprocket Express';
 
     setOrderId(finalOrderId);
     setAwbCode(generatedAwb);
     setCourierName(assignedCourier);
 
+    if (typeof window !== 'undefined') {
+      sessionStorage.removeItem('gn_abandoned_cart_id');
+    }
     clearCart();
     setStep('success');
   };
 
   const handlePlaceOrder = async () => {
     setLoading(true);
+    setCheckoutError(null);
     try {
       let finalOrderId = `AS-${Math.floor(100000 + Math.random() * 900000)}`;
 
@@ -180,13 +204,31 @@ export const CheckoutModal: React.FC<CheckoutModalProps> = ({ isOpen, onClose })
         return;
       }
 
-      // 2. If Prepaid, initialize order with Razorpay Gateway
+      // 2. If Prepaid, initialize order with Razorpay Gateway (server-side pricing & pending order intent)
       setStatusMessage('Connecting to Razorpay Payment Gateway...');
       const payRes = await fetch('/api/payment/create-order', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           amount: getTotal(),
+          couponCode: couponCode || undefined,
+          customerEmail: email,
+          shippingAddress: {
+            customerName: name,
+            phone,
+            address,
+            city,
+            state,
+            pincode,
+            paymentMethod: 'Prepaid',
+          },
+          items: items.map((i) => ({
+            productId: i.productId,
+            title: i.title,
+            quantity: i.quantity,
+            size: i.size,
+            color: i.color,
+          })),
           receipt: `rcpt_${Date.now()}`,
           notes: {
             customer_name: name,
@@ -205,74 +247,76 @@ export const CheckoutModal: React.FC<CheckoutModalProps> = ({ isOpen, onClose })
       finalOrderId = payData.order.id;
       const isLiveKey = payData.keyId && !payData.keyId.includes('demo');
 
-      // 3. If real Razorpay key configured, launch official Razorpay Checkout popup
+      // 3. If real Razorpay key configured, launch official Razorpay Checkout popup (never fall through to demo!)
       if (isLiveKey) {
         const loaded = await loadRazorpayScript();
         const RazorpayGlobal = (window as unknown as { Razorpay?: new (opts: unknown) => { open: () => void } }).Razorpay;
 
-        if (loaded && RazorpayGlobal) {
-          const rzpInstance = new RazorpayGlobal({
-            key: payData.keyId,
-            amount: payData.order.amount,
-            currency: payData.order.currency || 'INR',
-            name: 'GOATED NATION',
-            description: `Order ${payData.order.id}`,
-            order_id: payData.order.id,
-            prefill: {
-              name,
-              email,
-              contact: phone,
-            },
-            theme: {
-              color: '#0E0E0E',
-            },
-            handler: async (response: {
-              razorpay_order_id: string;
-              razorpay_payment_id: string;
-              razorpay_signature: string;
-            }) => {
-              try {
-                setStatusMessage('Verifying SSL signature with Razorpay...');
-                const verifyRes = await fetch('/api/payment/verify', {
-                  method: 'POST',
-                  headers: { 'Content-Type': 'application/json' },
-                  body: JSON.stringify({
-                    razorpay_order_id: response.razorpay_order_id,
-                    razorpay_payment_id: response.razorpay_payment_id,
-                    razorpay_signature: response.razorpay_signature,
-                  }),
-                });
-
-                const verifyData = await verifyRes.json();
-                if (verifyData.success) {
-                  await dispatchShiprocket(response.razorpay_order_id);
-                } else {
-                  alert(`Payment verification failed: ${verifyData.error || 'Invalid signature'}`);
-                }
-              } catch (err) {
-                console.error('Verification error:', err);
-                alert('Payment verification error. Please contact support.');
-              } finally {
-                setLoading(false);
-                setStatusMessage('');
-              }
-            },
-            modal: {
-              ondismiss: () => {
-                setLoading(false);
-                setStatusMessage('');
-              },
-            },
-          });
-
-          rzpInstance.open();
-          return;
+        if (!loaded || !RazorpayGlobal) {
+          throw new Error('Failed to load Razorpay Checkout SDK. Please check your connection or disable ad-blockers.');
         }
+
+        const rzpInstance = new RazorpayGlobal({
+          key: payData.keyId,
+          amount: payData.order.amount,
+          currency: payData.order.currency || 'INR',
+          name: 'GOATED NATION',
+          description: `Order ${payData.order.id}`,
+          order_id: payData.order.id,
+          prefill: {
+            name,
+            email,
+            contact: phone,
+          },
+          theme: {
+            color: '#0E0E0E',
+          },
+          handler: async (response: {
+            razorpay_order_id: string;
+            razorpay_payment_id: string;
+            razorpay_signature: string;
+          }) => {
+            try {
+              setStatusMessage('Verifying SSL signature with Razorpay...');
+              const verifyRes = await fetch('/api/payment/verify', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({
+                  razorpay_order_id: response.razorpay_order_id,
+                  razorpay_payment_id: response.razorpay_payment_id,
+                  razorpay_signature: response.razorpay_signature,
+                }),
+              });
+
+              const verifyData = await verifyRes.json();
+              if (verifyData.success) {
+                await dispatchShiprocket(response.razorpay_order_id);
+              } else {
+                setCheckoutError(`Payment verification failed: ${verifyData.error || 'Invalid signature'}`);
+              }
+            } catch (err) {
+              console.error('Verification error:', err);
+              setCheckoutError(err instanceof Error ? err.message : 'Payment verification error. Please contact support.');
+            } finally {
+              setLoading(false);
+              setStatusMessage('');
+            }
+          },
+          modal: {
+            ondismiss: () => {
+              setLoading(false);
+              setStatusMessage('');
+            },
+          },
+        });
+
+        rzpInstance.open();
+        return;
       }
 
-      // 4. Simulated Demo Flow (Fallback when using mock demo keys in development)
+      // 4. Simulated Demo Flow (Only when using demo keys in non-live mode)
       setStatusMessage('Verifying 256-Bit SSL payment signature...');
-      await fetch('/api/payment/verify', {
+      const verifyRes = await fetch('/api/payment/verify', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
@@ -281,16 +325,15 @@ export const CheckoutModal: React.FC<CheckoutModalProps> = ({ isOpen, onClose })
           razorpay_signature: 'sig_demo_verification_token',
         }),
       });
+      const verifyData = await verifyRes.json();
+      if (!verifyRes.ok || !verifyData.success) {
+        throw new Error(verifyData.error || 'Demo payment verification failed');
+      }
 
       await dispatchShiprocket(finalOrderId);
     } catch (err) {
       console.error('Checkout processing error:', err);
-      // Fallback safe confirmation
-      setOrderId(`AS-${Math.floor(100000 + Math.random() * 900000)}`);
-      setAwbCode(`SR928471928IN`);
-      setCourierName('Bluedart Express Air');
-      clearCart();
-      setStep('success');
+      setCheckoutError(err instanceof Error ? err.message : 'Checkout failed. Please review your details and try again.');
     } finally {
       setLoading(false);
       setStatusMessage('');
@@ -541,6 +584,12 @@ export const CheckoutModal: React.FC<CheckoutModalProps> = ({ isOpen, onClose })
                   </div>
                 </label>
               </div>
+
+              {checkoutError && (
+                <div className="p-3 rounded-lg bg-red-950/60 border border-red-500/40 text-xs font-mono text-red-300">
+                  {checkoutError}
+                </div>
+              )}
 
               {/* Order total preview */}
               <div className="p-3 bg-[#0E0E0E] rounded-xl border border-[#1E1E1E] space-y-1 text-xs">

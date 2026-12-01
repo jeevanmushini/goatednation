@@ -31,6 +31,8 @@ export interface ShippingOrderPayload {
   paymentMethod: 'COD' | 'Prepaid';
   subtotal: number;
   shippingCharge: number;
+  discount?: number;
+  couponCode?: string;
   items: {
     name: string;
     sku: string;

@@ -1,5 +1,13 @@
 import { NextRequest, NextResponse } from 'next/server';
+import crypto from 'crypto';
 import { UserRole } from '../../../../../types/auth';
+import { getSettingFromNeon } from '../../../../../lib/db/neon';
+
+const OAUTH_STATE_SECRET =
+  process.env.JWT_SECRET ||
+  (process.env.NODE_ENV === 'production'
+    ? ''
+    : 'goated-nation-tokyo-jwt-super-secret-key-2026-secure');
 
 export async function GET(
   req: NextRequest,
@@ -8,7 +16,7 @@ export async function GET(
   const { provider } = await context.params;
   const searchParams = req.nextUrl.searchParams;
   const redirectTo = searchParams.get('redirect') || '/';
-  const targetRole: UserRole = 'CUSTOMER'; // Strict default: all OAuth sign-ins default to CUSTOMER
+  const targetRole: UserRole = 'CUSTOMER';
   const siteUrl =
     process.env.SITE_URL ||
     process.env.NEXT_PUBLIC_SITE_URL ||
@@ -18,30 +26,43 @@ export async function GET(
     return NextResponse.redirect(`${siteUrl}/login?error=UnsupportedProvider`);
   }
 
-  const googleClientId = process.env.GOOGLE_CLIENT_ID?.trim();
-  const googleClientSecret = process.env.GOOGLE_CLIENT_SECRET?.trim();
+  // Resolve OAuth credentials from env OR app_settings DB (fixes OAuth config split-brain)
+  const googleClientId =
+    process.env.GOOGLE_CLIENT_ID?.trim() || (await getSettingFromNeon('GOOGLE_CLIENT_ID'))?.trim();
+  const googleClientSecret =
+    process.env.GOOGLE_CLIENT_SECRET?.trim() || (await getSettingFromNeon('GOOGLE_CLIENT_SECRET'))?.trim();
 
   if (!googleClientId || !googleClientSecret) {
-    console.warn('[OAuth] Google Client ID or Secret missing in .env.local');
+    console.warn('[OAuth] Google Client ID or Secret missing');
     return NextResponse.redirect(`${siteUrl}/login?error=GoogleCredentialsMissing`);
   }
 
-  // Allow optional override from .env.local if developer configured a different path in Google Console
-  const customCallback = process.env.GOOGLE_CALLBACK_URL?.trim() || process.env.GOOGLE_REDIRECT_URI?.trim();
+  const customCallback =
+    process.env.GOOGLE_CALLBACK_URL?.trim() || process.env.GOOGLE_REDIRECT_URI?.trim();
   const redirectUri = customCallback || `${siteUrl}/api/auth/oauth/callback`;
 
-  // Only allow safe relative paths
   const safeRedirect = redirectTo.startsWith('/') && !redirectTo.startsWith('//') ? redirectTo : '/';
+  const nonce = crypto.randomBytes(16).toString('hex');
 
-  // Encode state securely to preserve role and safe redirect path
-  const stateObj = { provider: 'google', role: targetRole, redirect: safeRedirect };
-  const state = Buffer.from(JSON.stringify(stateObj)).toString('base64url');
+  const payload = Buffer.from(
+    JSON.stringify({ provider: 'google', role: targetRole, redirect: safeRedirect, nonce })
+  ).toString('base64url');
+  const sig = crypto.createHmac('sha256', OAUTH_STATE_SECRET).update(payload).digest('base64url');
+  const state = `${payload}.${sig}`;
 
   const googleAuthUrl = `https://accounts.google.com/o/oauth2/v2/auth?client_id=${encodeURIComponent(
     googleClientId
   )}&redirect_uri=${encodeURIComponent(
     redirectUri
-  )}&response_type=code&scope=openid%20email%20profile&access_type=offline&prompt=select_account&state=${state}`;
+  )}&response_type=code&scope=openid%20email%20profile&access_type=offline&prompt=select_account&state=${encodeURIComponent(state)}`;
 
-  return NextResponse.redirect(googleAuthUrl);
+  const res = NextResponse.redirect(googleAuthUrl);
+  res.cookies.set('oauth_nonce', nonce, {
+    httpOnly: true,
+    secure: process.env.NODE_ENV === 'production',
+    sameSite: 'lax',
+    path: '/',
+    maxAge: 600, // 10 minutes
+  });
+  return res;
 }

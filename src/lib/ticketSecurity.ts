@@ -1,6 +1,15 @@
 import crypto from 'crypto';
 
-const SECRET = process.env.JWT_SECRET || 'goatednation_secure_ticket_key_fallback';
+const rawSecret =
+  process.env.TICKET_ACCESS_SECRET ||
+  process.env.JWT_SECRET ||
+  (process.env.NODE_ENV === 'production' ? '' : 'goatednation_secure_ticket_key_fallback');
+
+if (process.env.NODE_ENV === 'production' && !rawSecret) {
+  throw new Error('TICKET_ACCESS_SECRET or JWT_SECRET must be configured in production.');
+}
+
+const SECRET = rawSecret;
 
 /**
  * Generates an unguessable 24-character cryptographic access token for a ticket.

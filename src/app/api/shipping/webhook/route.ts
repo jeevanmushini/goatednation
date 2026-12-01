@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { verifyShiprocketWebhook } from '../../../../lib/shiprocket';
 import { recordShipmentEvent } from '../../../../lib/shippingLedger';
-import { getOrderByIdFromNeon, markOrderDelivered } from '../../../../lib/db/neon';
+import { getOrderByIdFromNeon, markOrderDelivered, updateOrderStatusInNeon } from '../../../../lib/db/neon';
 import { sendShippingUpdateEmail } from '../../../../lib/email/mailer';
 
 /**
@@ -25,7 +25,7 @@ export async function POST(req: NextRequest) {
     const rawBody = await req.text();
     const signature = req.headers.get('x-shiprocket-hmac');
 
-    // Verify signature when secret is configured
+    // Verify signature when secret is configured; fail closed in production (SEC-04)
     if (process.env.SHIPROCKET_WEBHOOK_SECRET) {
       const isValid = verifyShiprocketWebhook(rawBody, signature);
       if (!isValid) {
@@ -35,6 +35,11 @@ export async function POST(req: NextRequest) {
           { status: 401 }
         );
       }
+    } else if (process.env.NODE_ENV === 'production') {
+      return NextResponse.json(
+        { error: 'SHIPROCKET_WEBHOOK_SECRET is not configured in production' },
+        { status: 500 }
+      );
     }
 
     let event: Record<string, unknown>;
@@ -69,8 +74,25 @@ export async function POST(req: NextRequest) {
       timestamp: new Date().toISOString(),
     });
 
-    // Dispatches live logistics update emails for milestones: in_transit, out_for_delivery, delivered
+    // Update app_orders.status for all key logistics statuses (SHIP-07)
     const statusLower = currentStatus.toLowerCase();
+    const lookupKey = orderId || awbCode || shipmentId;
+    if (lookupKey) {
+      if (statusLower.includes('delivered')) {
+        await markOrderDelivered(lookupKey).catch((err) => {
+          console.warn('[Shiprocket Webhook] Failed to mark order delivered:', err);
+        });
+      } else if (statusLower.includes('out_for_delivery') || statusLower.includes('out for delivery')) {
+        await updateOrderStatusInNeon(lookupKey, 'OUT_FOR_DELIVERY', awbCode).catch(() => {});
+      } else if (statusLower.includes('in_transit') || statusLower.includes('in transit')) {
+        await updateOrderStatusInNeon(lookupKey, 'IN_TRANSIT', awbCode).catch(() => {});
+      } else if (statusLower.includes('rto')) {
+        await updateOrderStatusInNeon(lookupKey, 'RTO', awbCode).catch(() => {});
+      } else if (statusLower.includes('cancel')) {
+        await updateOrderStatusInNeon(lookupKey, 'CANCELLED', awbCode).catch(() => {});
+      }
+    }
+
     const isLogisticsMilestone =
       statusLower.includes('in_transit') ||
       statusLower.includes('in transit') ||
@@ -79,12 +101,6 @@ export async function POST(req: NextRequest) {
       statusLower.includes('delivered');
 
     if (isLogisticsMilestone) {
-      if (statusLower.includes('delivered')) {
-        markOrderDelivered(orderId || awbCode).catch((err) => {
-          console.warn('[Shiprocket Webhook] Failed to mark order delivered:', err);
-        });
-      }
-
       const directEmail = (event.customer_email as string) || (event.email as string);
       const courierName =
         (event.courier_name as string) || (event.courier as string) || 'Shiprocket Express';
@@ -102,9 +118,9 @@ export async function POST(req: NextRequest) {
         } catch (err) {
           console.warn('[Shiprocket Webhook] Shipping email dispatch notice:', err);
         }
-      } else if (orderId || awbCode) {
+      } else if (lookupKey) {
         try {
-          const order = await getOrderByIdFromNeon(orderId || awbCode);
+          const order = await getOrderByIdFromNeon(lookupKey);
           if (order && order.userEmail) {
             await sendShippingUpdateEmail({
               to: order.userEmail,

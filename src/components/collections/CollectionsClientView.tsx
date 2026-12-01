@@ -436,42 +436,43 @@ export default function CollectionsClientView({
           </div>
         )}
 
-        {/* Pagination Bar (Exact match to Screenshot 4: "1 2 3 ... 7 >") */}
+        {/* Pagination Bar with Previous, Dynamic Windowing & Next */}
         {totalPages > 1 && (
-          <div className="mt-16 sm:mt-20 flex items-center justify-center space-x-4 sm:space-x-6 text-xs sm:text-sm font-mono text-[#555555]">
-            {Array.from({ length: Math.min(3, totalPages) }, (_, i) => i + 1).map((p) => (
+          <div className="mt-16 sm:mt-20 flex items-center justify-center space-x-3 sm:space-x-5 text-xs sm:text-sm font-mono text-[#555555]">
+            {currentPage > 1 && (
               <button
-                key={p}
-                onClick={() => handlePageChange(p)}
-                className={`w-7 h-7 flex items-center justify-center transition-colors ${
-                  currentPage === p
-                    ? 'text-black font-bold border-b border-black'
-                    : 'hover:text-black'
-                }`}
+                onClick={() => handlePageChange(currentPage - 1)}
+                className="w-7 h-7 flex items-center justify-center hover:text-black transition-colors cursor-pointer"
+                aria-label="Previous Page"
               >
-                {p}
-              </button>
-            ))}
-
-            {totalPages > 4 && <span className="text-[#888888] px-1">&hellip;</span>}
-
-            {totalPages > 3 && (
-              <button
-                onClick={() => handlePageChange(totalPages)}
-                className={`w-7 h-7 flex items-center justify-center transition-colors ${
-                  currentPage === totalPages
-                    ? 'text-black font-bold border-b border-black'
-                    : 'hover:text-black'
-                }`}
-              >
-                {totalPages}
+                &lt;
               </button>
             )}
+
+            {Array.from({ length: totalPages }, (_, i) => i + 1)
+              .filter((p) => p === 1 || p === totalPages || Math.abs(p - currentPage) <= 1)
+              .map((p, idx, arr) => (
+                <React.Fragment key={p}>
+                  {idx > 0 && p - arr[idx - 1] > 1 && (
+                    <span className="text-[#888888] px-1">&hellip;</span>
+                  )}
+                  <button
+                    onClick={() => handlePageChange(p)}
+                    className={`w-7 h-7 flex items-center justify-center transition-colors cursor-pointer ${
+                      currentPage === p
+                        ? 'text-black font-bold border-b border-black'
+                        : 'hover:text-black'
+                    }`}
+                  >
+                    {p}
+                  </button>
+                </React.Fragment>
+              ))}
 
             {currentPage < totalPages && (
               <button
                 onClick={() => handlePageChange(currentPage + 1)}
-                className="w-7 h-7 flex items-center justify-center hover:text-black transition-colors"
+                className="w-7 h-7 flex items-center justify-center hover:text-black transition-colors cursor-pointer"
                 aria-label="Next Page"
               >
                 &gt;

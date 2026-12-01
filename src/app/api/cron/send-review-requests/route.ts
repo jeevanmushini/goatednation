@@ -18,14 +18,13 @@ export async function POST(req: NextRequest) {
 
 async function handleDispatch(req: NextRequest) {
   try {
-    // Optional cron secret verification for production environments
     const authHeader = req.headers.get('authorization');
     const cronSecret = process.env.CRON_SECRET;
+    if (process.env.NODE_ENV === 'production' && !cronSecret) {
+      return NextResponse.json({ error: 'CRON_SECRET is not configured in production' }, { status: 500 });
+    }
     if (cronSecret && authHeader !== `Bearer ${cronSecret}`) {
-      // In production with a secret configured, reject unauthenticated triggers
-      if (process.env.NODE_ENV === 'production') {
-        return NextResponse.json({ error: 'Unauthorized cron trigger' }, { status: 401 });
-      }
+      return NextResponse.json({ error: 'Unauthorized cron trigger' }, { status: 401 });
     }
 
     const eligibleOrders = await getOrdersPendingReviewNudge();

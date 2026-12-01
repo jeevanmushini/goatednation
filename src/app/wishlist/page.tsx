@@ -90,14 +90,16 @@ export default function WishlistPage() {
                 className="group flex flex-col justify-between"
               >
                 <div className="relative w-full aspect-[3/4] overflow-hidden rounded-md bg-[#F4F4F4] mb-3">
-                  <Image
-                    src={product.images[0] || '/images/placeholder-product.svg'}
-                    alt={product.title}
-                    fill
-                    sizes="(max-width: 640px) 50vw, (max-width: 1024px) 33vw, 25vw"
-                    unoptimized={!product.images[0]?.startsWith('/images/')}
-                    className="object-cover group-hover:scale-105 transition-transform duration-500 ease-out"
-                  />
+                  <Link href={`/products/${product.slug}`} className="block w-full h-full">
+                    <Image
+                      src={product.images[0] || '/images/placeholder-product.svg'}
+                      alt={product.title}
+                      fill
+                      sizes="(max-width: 640px) 50vw, (max-width: 1024px) 33vw, 25vw"
+                      unoptimized={product.images[0]?.startsWith('data:') || product.images[0]?.startsWith('/uploads/')}
+                      className="object-cover group-hover:scale-105 transition-transform duration-500 ease-out"
+                    />
+                  </Link>
                   <button
                     onClick={() => removeFromWishlist(product.id)}
                     className="absolute top-2.5 right-2.5 p-1.5 rounded-full bg-white/90 text-[#888888] hover:text-[#8A1616] shadow-sm transition-colors z-10"
@@ -108,9 +110,11 @@ export default function WishlistPage() {
                 </div>
 
                 <div className="space-y-1">
-                  <h3 className="text-xs font-mono font-medium text-black uppercase tracking-tight line-clamp-1">
-                    {product.title}
-                  </h3>
+                  <Link href={`/products/${product.slug}`} className="block">
+                    <h3 className="text-xs font-mono font-medium text-black uppercase tracking-tight line-clamp-1 hover:text-[#FF4D00] transition-colors">
+                      {product.title}
+                    </h3>
+                  </Link>
                   <div className="flex items-center space-x-2 text-xs font-mono">
                     <span className="text-[#888888] line-through text-[11px]">
                       Rs. {product.originalPrice.toLocaleString('en-IN')}

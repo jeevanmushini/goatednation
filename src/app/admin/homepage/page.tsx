@@ -668,7 +668,7 @@ export default function AdminHomepageCmsPage() {
             </h2>
 
             <div className="space-y-2">
-              {sections
+              {[...sections]
                 .sort((a, b) => a.order - b.order)
                 .map((section, index) => (
                   <div

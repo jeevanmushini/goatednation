@@ -1,25 +1,11 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { verifyJwt } from '@/lib/auth/jwt';
+import { requireAdmin } from '@/lib/auth/adminAuth';
 import { getAdminTicketsFromNeon, getAdminTicketMetricsFromNeon } from '@/lib/db/neon';
-
-function checkAdminAuth(req: NextRequest): boolean {
-  const token =
-    req.cookies.get('auth_token')?.value ||
-    req.headers.get('authorization')?.replace(/^Bearer\s+/i, '');
-
-  if (!token) return false;
-  const payload = verifyJwt(token);
-  return Boolean(payload && payload.role === 'ADMIN');
-}
 
 export async function GET(req: NextRequest) {
   try {
-    if (!checkAdminAuth(req)) {
-      return NextResponse.json(
-        { success: false, error: 'Unauthorized. Admin credentials required.' },
-        { status: 401 }
-      );
-    }
+    const auth = await requireAdmin(req);
+    if (!auth.authorized) return auth.response;
 
     const { searchParams } = new URL(req.url);
     const status = searchParams.get('status') || undefined;

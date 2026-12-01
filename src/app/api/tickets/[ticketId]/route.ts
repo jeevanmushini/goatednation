@@ -10,7 +10,7 @@ import { verifyTicketAccessToken } from '@/lib/ticketSecurity';
 import { TicketMessage } from '@/types/ticket';
 
 // Helper to authorize ticket operations via Dual-Key Access Model
-function isTicketAuthorized(req: NextRequest, ticket: any): { authorized: boolean; isStaff: boolean } {
+function isTicketAuthorized(req: NextRequest, ticket: { id: string; customerEmail: string }): { authorized: boolean; isStaff: boolean } {
   // Check 1: Authenticated session
   const token =
     req.cookies.get('auth_token')?.value ||

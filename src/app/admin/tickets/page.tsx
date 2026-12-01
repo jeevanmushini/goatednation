@@ -72,7 +72,16 @@ export default function AdminTicketsPage() {
   // Selected Ticket Workspace State
   const [selectedTicket, setSelectedTicket] = useState<Ticket | null>(null);
   const [selectedMessages, setSelectedMessages] = useState<TicketMessage[]>([]);
-  const [selectedOrder, setSelectedOrder] = useState<any>(null);
+  const [selectedOrder, setSelectedOrder] = useState<{
+    id?: string;
+    razorpayPaymentId?: string;
+    shiprocketOrderId?: string;
+    awbCode?: string;
+    status?: string;
+    totalAmount?: number;
+    items?: Array<Record<string, unknown>>;
+    shippingAddress?: Record<string, string>;
+  } | null>(null);
   const [loadingWorkspace, setLoadingWorkspace] = useState(false);
 
   // Reply Composer State
@@ -111,17 +120,24 @@ export default function AdminTicketsPage() {
   };
 
   useEffect(() => {
-    fetchTickets();
+    const id = requestAnimationFrame(() => {
+      fetchTickets();
+    });
+    return () => cancelAnimationFrame(id);
   }, [statusFilter]);
 
   // Load Selected Ticket Workspace Details
   useEffect(() => {
-    if (selectedTicketId) {
+    if (!selectedTicketId) return;
+    let active = true;
+    const id = requestAnimationFrame(() => {
+      if (!active) return;
       setLoadingWorkspace(true);
       setActionFeedback(null);
       fetch(`/api/admin/tickets/${selectedTicketId}`)
         .then((res) => res.json())
         .then((data) => {
+          if (!active) return;
           setLoadingWorkspace(false);
           if (data.success) {
             setSelectedTicket(data.ticket);
@@ -130,8 +146,14 @@ export default function AdminTicketsPage() {
             setReplyStatus(data.ticket.status);
           }
         })
-        .catch(() => setLoadingWorkspace(false));
-    }
+        .catch(() => {
+          if (active) setLoadingWorkspace(false);
+        });
+    });
+    return () => {
+      active = false;
+      cancelAnimationFrame(id);
+    };
   }, [selectedTicketId]);
 
   // Handle Search Submit

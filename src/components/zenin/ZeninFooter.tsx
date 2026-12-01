@@ -10,12 +10,21 @@ export const ZeninFooter: React.FC = () => {
   const [email, setEmail] = useState('');
   const [subscribed, setSubscribed] = useState(false);
 
-  const handleSubmit = (e: React.FormEvent) => {
+  const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!email.trim()) return;
+    try {
+      await fetch('/api/newsletter', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ email: email.trim() }),
+      });
+    } catch {
+      // ignore
+    }
     setSubscribed(true);
     setEmail('');
-    setTimeout(() => setSubscribed(false), 3000);
+    setTimeout(() => setSubscribed(false), 4000);
   };
 
   return (

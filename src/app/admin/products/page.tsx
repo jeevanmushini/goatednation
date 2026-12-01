@@ -15,7 +15,7 @@ import { Product, ProductCategory } from '../../../types/product';
 import ImageInputWithUpload from '../../../components/admin/ImageInputWithUpload';
 
 export default function AdminProductsPage() {
-  const { products, addProduct, updateProduct, deleteProduct, publishChanges } = useCmsStore();
+  const { products, categories, addProduct, updateProduct, deleteProduct, publishChanges } = useCmsStore();
 
   const [search, setSearch] = useState('');
   const [selectedCategory, setSelectedCategory] = useState<string>('all');
@@ -98,13 +98,23 @@ export default function AdminProductsPage() {
     setIsSaving(true);
     setSaveError(null);
 
-    const rawSlug = (title || 'streetwear-drop').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '') || 'streetwear-drop';
-    const finalSlug = editingId ? rawSlug : `${rawSlug}-${Date.now().toString(36)}`;
+    const existingProduct = editingId ? products.find((p) => p.id === editingId) : undefined;
+    const rawSlug =
+      (title || 'streetwear-drop').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '') ||
+      'streetwear-drop';
+    const baseSlug = existingProduct ? existingProduct.slug : rawSlug;
+    const slugTaken = products.some((p) => p.slug === baseSlug && p.id !== editingId);
+    const finalSlug = slugTaken ? `${baseSlug}-${Date.now().toString(36)}` : baseSlug;
 
     const finalImages = [image1, image2].filter(Boolean);
     if (finalImages.length === 0) {
       finalImages.push('https://res.cloudinary.com/bu4oxldy/image/upload/v1795179472/berserk-hoodie/oycsjwff2wkzukvqhjom.jpg');
     }
+
+    const numPrice = Number(price) || 1499;
+    const numOrig = Number(originalPrice) || numPrice;
+    const computedDiscount =
+      numOrig > numPrice ? Math.round(((numOrig - numPrice) / numOrig) * 100) : Number(discountPercent) || 0;
 
     const productPayload: Product = {
       id: editingId || `as-${Date.now()}`,
@@ -112,30 +122,35 @@ export default function AdminProductsPage() {
       title,
       anime,
       category,
-      price: Number(price) || 1499,
-      originalPrice: Number(originalPrice) || 2499,
-      discountPercent: Number(discountPercent) || 40,
-      rating: 4.9,
-      reviewCount: 42,
+      price: numPrice,
+      originalPrice: numOrig,
+      discountPercent: computedDiscount,
+      rating: existingProduct?.rating ?? 4.9,
+      reviewCount: existingProduct?.reviewCount ?? 0,
       badge: badge || (isNewDrop ? 'NEW DROP' : undefined),
       isNewDrop,
       images: finalImages,
       description,
       details: {
+        ...(existingProduct?.details || {}),
         gsm,
         fabric,
-        fit: 'Signature Drop-Shoulder Oversized Streetwear Fit',
-        printType: 'High-Density Puff + Distressed Screen Print',
-        care: ['Machine wash cold inside-out', 'Do not iron print directly', 'Line dry in shade'],
+        fit: existingProduct?.details?.fit || 'Signature Drop-Shoulder Oversized Streetwear Fit',
+        printType: existingProduct?.details?.printType || 'High-Density Puff + Distressed Screen Print',
+        care: existingProduct?.details?.care || [
+          'Machine wash cold inside-out',
+          'Do not iron print directly',
+          'Line dry in shade',
+        ],
       },
-      sizes: ['S', 'M', 'L', 'XL', 'XXL'],
-      colors: [
+      sizes: existingProduct?.sizes || ['S', 'M', 'L', 'XL', 'XXL'],
+      colors: existingProduct?.colors || [
         { name: 'Onyx Black', hex: '#111111', class: 'bg-[#111111]' },
         { name: 'Charcoal Slate', hex: '#262A30', class: 'bg-[#262A30]' },
       ],
       inStock: Number(stockCount) > 0,
-      stockCount: Number(stockCount) || 10,
-      reviews: [],
+      stockCount: Number(stockCount) ?? 10,
+      reviews: existingProduct?.reviews || [],
     };
 
     try {
@@ -209,7 +224,7 @@ export default function AdminProductsPage() {
         </div>
 
         <div className="flex space-x-2 overflow-x-auto w-full sm:w-auto text-xs font-mono">
-          {['all', 'tees', 'hoodies', 'acid-wash', 'jackets', 'cargo'].map((cat) => (
+          {['all', ...(categories?.length ? categories.map((c) => c.slug) : ['tees', 'hoodies', 'acid-wash', 'jackets', 'cargo'])].map((cat) => (
             <button
               key={cat}
               onClick={() => setSelectedCategory(cat)}

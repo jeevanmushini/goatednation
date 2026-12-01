@@ -1,7 +1,11 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { getNDRDetails, retryNDRDelivery } from '../../../../lib/shiprocket';
+import { requireAdmin } from '../../../../lib/auth/adminAuth';
 
-export async function GET() {
+export async function GET(req: NextRequest) {
+  const auth = await requireAdmin(req);
+  if (!auth.authorized) return auth.response;
+
   try {
     const result = await getNDRDetails();
     return NextResponse.json(result);
@@ -15,6 +19,9 @@ export async function GET() {
 }
 
 export async function POST(req: NextRequest) {
+  const auth = await requireAdmin(req);
+  if (!auth.authorized) return auth.response;
+
   try {
     const { awbCode, action, rescheduledDate } = await req.json();
 

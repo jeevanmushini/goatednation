@@ -1,5 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { getReviewsFromNeon, addReviewToNeon, ReviewRecord } from '../../../lib/db/neon';
+import { getReviewsFromNeon, addReviewToNeon, getUserOrdersFromNeon, ReviewRecord } from '../../../lib/db/neon';
+import { verifyJwt } from '../../../lib/auth/jwt';
+import { extractBearerOrCookieToken } from '../../../lib/auth/adminAuth';
 
 // Seed authentic reviews per category / product type if none exist yet in Neon
 const SAMPLE_REVIEWS: Record<string, Array<Omit<ReviewRecord, 'id' | 'productId' | 'createdAt'>>> = {
@@ -84,16 +86,33 @@ export async function POST(req: NextRequest) {
       );
     }
 
+    // Server-side verifiedPurchase check against app_orders for authenticated user (SEC-08)
+    const token = extractBearerOrCookieToken(req);
+    const session = token ? verifyJwt(token) : null;
+    let verifiedPurchase = false;
+    if (session?.email) {
+      const orders = await getUserOrdersFromNeon(session.email);
+      verifiedPurchase = orders.some(
+        (o) =>
+          ['PAID', 'CONFIRMED', 'DELIVERED'].includes(o.status) &&
+          Array.isArray(o.items) &&
+          o.items.some((item: unknown) => {
+            const rec = item as Record<string, unknown>;
+            return rec.productId === productId || rec.id === productId || String(rec.sku || '').startsWith(`${productId}-`);
+          })
+      );
+    }
+
     const newReview: ReviewRecord = {
       id: `rev_${Date.now()}_${Math.random().toString(36).substring(2, 6)}`,
       productId,
       authorName: authorName.trim(),
-      authorEmail: authorEmail?.trim() || undefined,
+      authorEmail: session?.email || authorEmail?.trim() || undefined,
       rating: Math.min(5, Math.max(1, Number(rating) || 5)),
       title: title.trim(),
       comment: comment.trim(),
       fitFeedback: fitFeedback || 'TRUE_TO_SIZE',
-      verifiedPurchase: true,
+      verifiedPurchase,
       createdAt: new Date().toISOString(),
     };
 
