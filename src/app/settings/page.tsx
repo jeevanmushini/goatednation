@@ -38,6 +38,7 @@ interface UserOrder {
     title?: string;
     name?: string;
     price?: number;
+    sellingPrice?: number;
     selling_price?: number;
     quantity?: number;
     units?: number;
@@ -418,15 +419,13 @@ function SettingsContent() {
                           </div>
 
                           <div className="flex items-center space-x-3 font-mono text-xs">
-                            {order.awbCode && (
-                              <Link
-                                href={`/track?awb=${order.awbCode}`}
-                                className="inline-flex items-center space-x-1.5 px-3 py-1.5 bg-[#F5F5F5] border border-[#D5D5D5] hover:border-black font-bold text-black"
-                              >
-                                <Truck className="w-3.5 h-3.5 text-[#FF4D00]" />
-                                <span>AWB: {order.awbCode}</span>
-                              </Link>
-                            )}
+                            <Link
+                              href={`/track?id=${encodeURIComponent(order.awbCode || order.id)}`}
+                              className="inline-flex items-center space-x-1.5 px-3 py-1.5 bg-[#F5F5F5] border border-[#D5D5D5] hover:border-black font-bold text-black"
+                            >
+                              <Truck className="w-3.5 h-3.5 text-[#FF4D00]" />
+                              <span>{order.awbCode ? `AWB: ${order.awbCode}` : 'TRACK ORDER'}</span>
+                            </Link>
                             <Link
                               href={`/support?orderId=${encodeURIComponent(order.id)}`}
                               className="inline-flex items-center space-x-1 px-3 py-1.5 bg-black text-white font-bold hover:bg-[#333333]"
@@ -530,8 +529,8 @@ function SettingsContent() {
                         <div className="divide-y divide-[#F0F0F0]">
                           {(order.items || []).map((item, itemIdx) => {
                             const title = item.title || item.name || 'Syndicate Garment';
-                            const price = item.price || item.selling_price || 0;
-                            const qty = item.quantity || item.units || 1;
+                            const price = Number(item.price || item.sellingPrice || item.selling_price || 0);
+                            const qty = Number(item.quantity || item.units || 1);
                             return (
                               <div
                                 key={itemIdx}

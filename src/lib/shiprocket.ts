@@ -472,13 +472,22 @@ export async function createShiprocketOrder(
         // Auto-assign AWB if shipment_id is returned without AWB (SHIP-04)
         if (!awbCode && data.shipment_id) {
           try {
-            const svc = await checkPincodeServiceability(sanitizedPincode);
-            const courierId = svc.recommendedCourier?.courierCompanyId;
+            const isCod = payload.paymentMethod === 'COD' ? 1 : 0;
+            const pickupPincode =
+              process.env.PRIVATE_SHIPROCKET_PICKUP_PINCODE ||
+              process.env.NEXT_PUBLIC_SHIPROCKET_PICKUP_PINCODE ||
+              process.env.SHIPROCKET_PICKUP_PINCODE ||
+              '560054';
+            const svc = await checkPincodeServiceability(sanitizedPincode, pickupPincode, isCod);
+            const eligibleCourier =
+              svc.availableCouriers?.find((c) => !isCod || c.codAvailable) ||
+              svc.recommendedCourier;
+            const courierId = eligibleCourier?.courierCompanyId;
             if (courierId) {
               const awbRes = await assignAWB(Number(data.shipment_id), courierId);
               if (awbRes.success && awbRes.awbCode) {
                 awbCode = awbRes.awbCode;
-                courierName = awbRes.courierName || svc.recommendedCourier?.courierName || courierName;
+                courierName = awbRes.courierName || eligibleCourier?.courierName || courierName;
               }
             }
           } catch (awbErr) {
@@ -553,15 +562,51 @@ export async function assignAWB(
 
     if (res.ok) {
       const data = await res.json();
+      const nested = data?.response?.data;
+      const awbCode = data?.awb_code || nested?.awb_code;
+      const courierName = data?.courier_name || nested?.courier_name;
+      if (!awbCode || data?.awb_assign_status === 0) {
+        return {
+          success: false,
+          error: nested?.awb_assign_error || data?.message || 'AWB assignment pending or rejected',
+        };
+      }
       return {
         success: true,
-        awbCode: data.awb_code,
-        courierName: data.courier_name,
+        awbCode,
+        courierName,
       };
     }
     return { success: false, error: `AWB assignment failed: ${res.status}` };
   } catch (err) {
     return { success: false, error: String(err) };
+  }
+}
+
+/**
+ * Fetches live order/AWB details from Shiprocket by Shiprocket internal order ID.
+ */
+export async function getShiprocketOrderById(
+  shiprocketOrderId: string
+): Promise<{ success: boolean; awbCode?: string; courierName?: string; status?: string; shipmentId?: number }> {
+  const token = await getShiprocketToken();
+  if (!token || !shiprocketOrderId) return { success: false };
+
+  try {
+    const res = await shiprocketFetch(`${BASE}/orders/show/${encodeURIComponent(shiprocketOrderId)}`);
+    if (!res.ok) return { success: false };
+    const json = await res.json();
+    const orderData = json?.data;
+    const shipment = Array.isArray(orderData?.shipments) ? orderData.shipments[0] : orderData?.shipments;
+    return {
+      success: true,
+      awbCode: shipment?.awb || orderData?.awb_code || undefined,
+      courierName: shipment?.courier || undefined,
+      status: orderData?.status || undefined,
+      shipmentId: shipment?.id ? Number(shipment.id) : undefined,
+    };
+  } catch {
+    return { success: false };
   }
 }
 
@@ -618,39 +663,46 @@ export async function trackShipment(identifier: string): Promise<TrackingRespons
         }
       }
 
-      // 2. Try tracking by Order ID
-      const orderUrl = `${BASE}/courier/track?order_id=${encodeURIComponent(cleanId)}`;
-      const resOrder = await shiprocketFetch(orderUrl);
+      // 2. Try tracking by Order ID (plus AS- prefixed ID when user enters numeric digits)
+      const orderIdsToTry = [cleanId];
+      if (/^\d{5,8}$/.test(cleanId)) {
+        orderIdsToTry.push(`AS-${cleanId}`);
+      }
 
-      if (resOrder.ok) {
-        const dataOrder = await resOrder.json();
-        const orderTracking = Array.isArray(dataOrder)
-          ? dataOrder[0]?.[cleanId]?.tracking_data || dataOrder[0]?.tracking_data
-          : dataOrder?.tracking_data;
+      for (const candidateId of orderIdsToTry) {
+        const orderUrl = `${BASE}/courier/track?order_id=${encodeURIComponent(candidateId)}`;
+        const resOrder = await shiprocketFetch(orderUrl);
 
-        if (orderTracking?.track_status === 1) {
-          const scans = (orderTracking.shipment_track_activities || []).map(
-            (act: { date: string; status: string; activity: string; location: string }) => ({
-              date: act.date,
-              status: act.status,
-              activity: act.activity,
-              location: act.location,
-            })
-          );
+        if (resOrder.ok) {
+          const dataOrder = await resOrder.json();
+          const orderTracking = Array.isArray(dataOrder)
+            ? dataOrder[0]?.[candidateId]?.tracking_data || dataOrder[0]?.tracking_data
+            : dataOrder?.tracking_data;
 
-          return {
-            success: true,
-            awbCode: orderTracking.shipment_track?.[0]?.awb_code || cleanId,
-            orderId: cleanId,
-            courierName: orderTracking.courier_name || 'Shiprocket Partner',
-            currentStatus: mapShiprocketStatus(orderTracking.current_status),
-            estimatedDelivery: orderTracking.expected_date || orderTracking.edd || '3-5 Business Days',
-            origin: orderTracking.origin || 'GOATED NATION Warehouse, Bangalore 560054',
-            destination: orderTracking.destination || 'Customer Delivery Address',
-            scans,
-            isLive: true,
-            source: 'Shiprocket Live Gateway',
-          };
+          if (orderTracking?.track_status === 1) {
+            const scans = (orderTracking.shipment_track_activities || []).map(
+              (act: { date: string; status: string; activity: string; location: string }) => ({
+                date: act.date,
+                status: act.status,
+                activity: act.activity,
+                location: act.location,
+              })
+            );
+
+            return {
+              success: true,
+              awbCode: orderTracking.shipment_track?.[0]?.awb_code || candidateId,
+              orderId: candidateId,
+              courierName: orderTracking.courier_name || 'Shiprocket Partner',
+              currentStatus: mapShiprocketStatus(orderTracking.current_status),
+              estimatedDelivery: orderTracking.expected_date || orderTracking.edd || '3-5 Business Days',
+              origin: orderTracking.origin || 'GOATED NATION Warehouse, Bangalore 560054',
+              destination: orderTracking.destination || 'Customer Delivery Address',
+              scans,
+              isLive: true,
+              source: 'Shiprocket Live Gateway',
+            };
+          }
         }
       }
 

@@ -1,7 +1,12 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { requireAdmin } from '@/lib/auth/adminAuth';
 import { getOrderByIdFromNeon, saveOrderToNeon } from '@/lib/db/neon';
-import { createShiprocketOrder, checkPincodeServiceability, assignAWB } from '@/lib/shiprocket';
+import {
+  createShiprocketOrder,
+  checkPincodeServiceability,
+  assignAWB,
+  getShiprocketOrderById,
+} from '@/lib/shiprocket';
 
 export async function POST(
   req: NextRequest,
@@ -19,6 +24,38 @@ export async function POST(
 
     const addr = (order.shippingAddress || {}) as Record<string, string>;
     const items = (order.items || []) as Array<Record<string, unknown>>;
+
+    // If order already exists in Shiprocket, refresh its live AWB / status instead of duplicating it
+    if (order.shiprocketOrderId) {
+      const existingSr = await getShiprocketOrderById(order.shiprocketOrderId);
+      let awbCode = existingSr.awbCode || order.awbCode || '';
+
+      if (!awbCode && existingSr.shipmentId && addr.pincode) {
+        const isCod = addr.paymentMethod === 'COD' ? 1 : 0;
+        const svc = await checkPincodeServiceability(addr.pincode, undefined, isCod);
+        const courierId = (svc.availableCouriers?.find((c) => !isCod || c.codAvailable) || svc.recommendedCourier)?.courierCompanyId;
+        if (courierId) {
+          const awbRes = await assignAWB(existingSr.shipmentId, courierId);
+          if (awbRes.success && awbRes.awbCode) {
+            awbCode = awbRes.awbCode;
+          }
+        }
+      }
+
+      if (awbCode && awbCode !== order.awbCode) {
+        await saveOrderToNeon({
+          id: order.id,
+          awbCode,
+          items: [],
+        });
+      }
+
+      return NextResponse.json({
+        success: true,
+        shiprocketOrderId: order.shiprocketOrderId,
+        awbCode,
+      });
+    }
 
     if (!addr.pincode || items.length === 0) {
       return NextResponse.json(
@@ -59,9 +96,11 @@ export async function POST(
 
     let awbCode = shiprocketOrder.awbCode || order.awbCode || '';
     if (!awbCode && shiprocketOrder.shipmentId) {
-      const svc = await checkPincodeServiceability(addr.pincode);
-      if (svc.recommendedCourier?.courierCompanyId) {
-        const awbRes = await assignAWB(shiprocketOrder.shipmentId, svc.recommendedCourier.courierCompanyId);
+      const isCod = addr.paymentMethod === 'COD' ? 1 : 0;
+      const svc = await checkPincodeServiceability(addr.pincode, undefined, isCod);
+      const courierId = (svc.availableCouriers?.find((c) => !isCod || c.codAvailable) || svc.recommendedCourier)?.courierCompanyId;
+      if (courierId) {
+        const awbRes = await assignAWB(shiprocketOrder.shipmentId, courierId);
         if (awbRes.success && awbRes.awbCode) {
           awbCode = awbRes.awbCode;
         }
