@@ -12,7 +12,7 @@ import {
 } from 'lucide-react';
 import { useCmsStore } from '../../../lib/cms/cmsStore';
 import { Product, ProductCategory } from '../../../types/product';
-import ImageInputWithUpload from '../../../components/admin/ImageInputWithUpload';
+import ProductImagesManager from '../../../components/admin/ProductImagesManager';
 
 export default function AdminProductsPage() {
   const { products, categories, addProduct, updateProduct, deleteProduct, publishChanges } = useCmsStore();
@@ -40,8 +40,7 @@ export default function AdminProductsPage() {
   const [discountPercent, setDiscountPercent] = useState('40');
   const [badge, setBadge] = useState('NEW DROP');
   const [isNewDrop, setIsNewDrop] = useState(true);
-  const [image1, setImage1] = useState('');
-  const [image2, setImage2] = useState('');
+  const [productImages, setProductImages] = useState<string[]>([]);
   const [description, setDescription] = useState(
     'Custom-milled 280 GSM heavyweight French terry cotton with relaxed drop-shoulder cut.'
   );
@@ -67,8 +66,8 @@ export default function AdminProductsPage() {
     setDiscountPercent('40');
     setBadge('NEW DROP');
     setIsNewDrop(true);
-    setImage1('https://res.cloudinary.com/bu4oxldy/image/upload/v1795179472/berserk-hoodie/oycsjwff2wkzukvqhjom.jpg');
-    setImage2('https://res.cloudinary.com/bu4oxldy/image/upload/v1795179477/sukuna-jacket/yjwhc1wk3tqlce77975i.jpg');
+    setProductImages([]);
+    setSaveError(null);
     setDescription('Custom-milled 280 GSM heavyweight French terry cotton.');
     setStockCount('15');
     setIsModalOpen(true);
@@ -84,8 +83,8 @@ export default function AdminProductsPage() {
     setDiscountPercent(p.discountPercent.toString());
     setBadge(p.badge || 'NEW DROP');
     setIsNewDrop(p.isNewDrop ?? (p.badge?.toLowerCase().includes('new') || !p.id.startsWith('zn-')));
-    setImage1(p.images[0] || '');
-    setImage2(p.images[1] || '');
+    setProductImages((p.images || []).filter(Boolean));
+    setSaveError(null);
     setDescription(p.description);
     setGsm(p.details?.gsm || '280 GSM Heavyweight French Terry');
     setFabric(p.details?.fabric || '100% Combed Bio-Washed Cotton');
@@ -95,8 +94,15 @@ export default function AdminProductsPage() {
 
   const handleSaveProduct = async (e: React.FormEvent) => {
     e.preventDefault();
-    setIsSaving(true);
     setSaveError(null);
+
+    const finalImages = productImages.map((u) => u.trim()).filter(Boolean);
+    if (finalImages.length === 0) {
+      setSaveError('Please upload or add at least 1 product image.');
+      return;
+    }
+
+    setIsSaving(true);
 
     const existingProduct = editingId ? products.find((p) => p.id === editingId) : undefined;
     const rawSlug =
@@ -105,11 +111,6 @@ export default function AdminProductsPage() {
     const baseSlug = existingProduct ? existingProduct.slug : rawSlug;
     const slugTaken = products.some((p) => p.slug === baseSlug && p.id !== editingId);
     const finalSlug = slugTaken ? `${baseSlug}-${Date.now().toString(36)}` : baseSlug;
-
-    const finalImages = [image1, image2].filter(Boolean);
-    if (finalImages.length === 0) {
-      finalImages.push('https://res.cloudinary.com/bu4oxldy/image/upload/v1795179472/berserk-hoodie/oycsjwff2wkzukvqhjom.jpg');
-    }
 
     const numPrice = Number(price) || 1499;
     const numOrig = Number(originalPrice) || numPrice;
@@ -265,7 +266,8 @@ export default function AdminProductsPage() {
                       <div className="min-w-0">
                         <div className="font-bold text-black truncate max-w-xs font-mono text-[11px]">{p.title}</div>
                         <div className="text-[10px] text-[#777777] font-mono">
-                          {p.details?.gsm ? `${p.details.gsm.split(' ')[0]} GSM` : 'Heavyweight'}
+                          {p.details?.gsm ? `${p.details.gsm.split(' ')[0]} GSM` : 'Heavyweight'} &bull;{' '}
+                          <span className="text-black font-semibold">{p.images?.length || 1} photos</span>
                         </div>
                       </div>
                     </div>
@@ -458,21 +460,10 @@ export default function AdminProductsPage() {
                 </label>
               </div>
 
-              <ImageInputWithUpload
-                label="Primary Product Image"
-                value={image1}
-                onChange={setImage1}
+              <ProductImagesManager
+                images={productImages}
+                onChange={setProductImages}
                 category="products"
-                placeholder="https://... or upload from your computer"
-                required
-              />
-
-              <ImageInputWithUpload
-                label="Secondary Hover Image"
-                value={image2}
-                onChange={setImage2}
-                category="products"
-                placeholder="https://... or upload from your computer"
               />
 
               <div>

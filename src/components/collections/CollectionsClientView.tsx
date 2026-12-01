@@ -1,7 +1,6 @@
 'use client';
 
 import React, { useState, useMemo, useRef, useEffect } from 'react';
-import Image from 'next/image';
 import Link from 'next/link';
 import { ChevronDown } from 'lucide-react';
 import { useCmsStore } from '../../lib/cms/cmsStore';
@@ -10,6 +9,7 @@ import { ZeninAnnouncementBar } from '../../components/zenin/ZeninAnnouncementBa
 import { ZeninHeader } from '../../components/zenin/ZeninHeader';
 import { ZeninFooter } from '../../components/zenin/ZeninFooter';
 import { CartDrawer } from '../../components/layout/CartDrawer';
+import { ProductHoverImageStack } from '../../components/product/ProductHoverImageStack';
 
 type SortOption =
   | 'featured'
@@ -498,9 +498,6 @@ const ZeninAllProductsCard: React.FC<{
 }> = ({ product }) => {
   const [isHovered, setIsHovered] = useState(false);
 
-  const primaryImage = product.images[0] || '/images/placeholder-product.svg';
-  const secondaryImage = product.images[1] || primaryImage;
-
   return (
     <div
       className="group flex flex-col justify-between"
@@ -508,35 +505,13 @@ const ZeninAllProductsCard: React.FC<{
       onMouseLeave={() => setIsHovered(false)}
     >
       <Link href={`/products/${product.slug}`} className="block">
-        {/* 3:4 Aspect Ratio Image Box with Rounded Corners matching Screenshots */}
+        {/* 3:4 Aspect Ratio Image Box */}
         <div className="relative w-full aspect-[3/4] overflow-hidden rounded-[10px] bg-[#F5F5F5] mb-2.5">
-          {/* Primary Main Image */}
-          <Image
-            src={primaryImage}
+          <ProductHoverImageStack
+            images={product.images || []}
             alt={product.title}
-            fill
-            sizes="(max-width: 640px) 50vw, (max-width: 1024px) 33vw, 25vw"
-            unoptimized={primaryImage.startsWith('data:') || primaryImage.startsWith('/uploads/')}
-            className={`object-cover object-center transition-all duration-500 ease-out ${
-              isHovered && secondaryImage !== primaryImage
-                ? 'opacity-0 scale-105'
-                : 'opacity-100 scale-100'
-            }`}
+            isHovered={isHovered}
           />
-
-          {/* Secondary Hover Image (if different) */}
-          {secondaryImage && secondaryImage !== primaryImage && (
-            <Image
-              src={secondaryImage}
-              alt={`${product.title} alternate view`}
-              fill
-              sizes="(max-width: 640px) 50vw, (max-width: 1024px) 33vw, 25vw"
-              unoptimized={secondaryImage.startsWith('data:') || secondaryImage.startsWith('/uploads/')}
-              className={`object-cover object-center transition-all duration-500 ease-out absolute inset-0 ${
-                isHovered ? 'opacity-100 scale-100' : 'opacity-0 scale-95'
-              }`}
-            />
-          )}
 
           {/* Crimson Red Discount Badge in Bottom-Left Corner (Exact match to Screenshots) */}
           {product.discountPercent > 0 && (

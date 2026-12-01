@@ -1,11 +1,11 @@
 'use client';
 
 import React, { useState } from 'react';
-import Image from 'next/image';
 import Link from 'next/link';
 import { useCartStore } from '../../stores/cartStore';
 import { useCmsStore } from '../../lib/cms/cmsStore';
 import { Product } from '../../types/product';
+import { ProductHoverImageStack } from '../product/ProductHoverImageStack';
 
 interface ZeninProduct {
   id: string;
@@ -14,7 +14,7 @@ interface ZeninProduct {
   price: number;
   originalPrice: number;
   badge: string;
-  images: [string, string];
+  images: string[];
   category: string;
 }
 
@@ -75,10 +75,10 @@ export const ZeninNewArrivals: React.FC<ZeninNewArrivalsProps> = ({ initialProdu
       price: p.price,
       originalPrice: p.originalPrice || Math.round(p.price * 1.4),
       badge: p.badge || (p.isNewDrop ? 'NEW DROP' : 'FEATURED'),
-      images: [
-        p.images[0] || '/images/placeholder-product.svg',
-        p.images[1] || p.images[0] || '/images/placeholder-product.svg',
-      ] as [string, string],
+      images:
+        p.images && p.images.length > 0
+          ? p.images
+          : ['/images/placeholder-product.svg'],
       category: p.category,
     }));
   }, [activeProducts]);
@@ -138,15 +138,12 @@ export const ZeninNewArrivals: React.FC<ZeninNewArrivalsProps> = ({ initialProdu
   );
 };
 
-// Sub-component for individual card with dual-image hover transition
+// Sub-component for individual card with multi-image hover transition
 const ProductCard: React.FC<{
   product: ZeninProduct;
   onQuickAdd: (p: ZeninProduct, e: React.MouseEvent) => void;
 }> = ({ product, onQuickAdd }) => {
   const [isHovered, setIsHovered] = useState(false);
-  const primaryImage = product.images[0] || '/images/placeholder-product.svg';
-  const secondaryImage = product.images[1] || primaryImage;
-  const hasSecondary = secondaryImage && secondaryImage !== primaryImage;
 
   return (
     <div
@@ -156,31 +153,11 @@ const ProductCard: React.FC<{
     >
       <div className="relative w-full aspect-[3/4] overflow-hidden rounded-md bg-[#F4F4F4] mb-3">
         <Link href={`/products/${product.slug}`} className="block w-full h-full">
-          {/* Main Primary Image */}
-          <Image
-            src={primaryImage}
+          <ProductHoverImageStack
+            images={product.images}
             alt={product.title}
-            fill
-            sizes="(max-width: 640px) 50vw, (max-width: 1024px) 33vw, 25vw"
-            unoptimized={primaryImage.startsWith('data:') || primaryImage.startsWith('/uploads/')}
-            className={`object-cover object-center transition-all duration-500 ease-out ${
-              isHovered && hasSecondary ? 'opacity-0 scale-105' : 'opacity-100 scale-100'
-            }`}
+            isHovered={isHovered}
           />
-
-          {/* Secondary Hover Image (only if a distinct secondary image exists) */}
-          {hasSecondary && (
-            <Image
-              src={secondaryImage}
-              alt={`${product.title} alternate view`}
-              fill
-              sizes="(max-width: 640px) 50vw, (max-width: 1024px) 33vw, 25vw"
-              unoptimized={secondaryImage.startsWith('data:') || secondaryImage.startsWith('/uploads/')}
-              className={`object-cover object-center transition-all duration-500 ease-out absolute inset-0 ${
-                isHovered ? 'opacity-100 scale-100' : 'opacity-0 scale-95'
-              }`}
-            />
-          )}
 
           {/* Crimson Red Discount Badge in Bottom-Left Corner */}
           <div className="absolute bottom-2 left-2 z-10">
