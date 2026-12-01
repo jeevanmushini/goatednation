@@ -135,15 +135,15 @@ export default function AdminOrdersPage() {
           <p className="text-2xl font-bold text-black mt-1">{metrics.totalOrders}</p>
         </div>
         <div className="bg-white border border-[#E5E5E5] rounded-xl p-4">
-          <span className="text-[10px] text-[#888888] uppercase tracking-widest">Paid / Confirmed</span>
+          <span className="text-[10px] text-[#888888] uppercase tracking-widest">Paid / Settled</span>
           <p className="text-2xl font-bold text-emerald-600 mt-1">{metrics.paidOrders}</p>
         </div>
         <div className="bg-white border border-[#E5E5E5] rounded-xl p-4">
-          <span className="text-[10px] text-[#888888] uppercase tracking-widest">Pending Payment</span>
+          <span className="text-[10px] text-[#888888] uppercase tracking-widest">Pending / COD Due</span>
           <p className="text-2xl font-bold text-amber-600 mt-1">{metrics.pendingOrders}</p>
         </div>
         <div className="bg-white border border-[#E5E5E5] rounded-xl p-4">
-          <span className="text-[10px] text-[#888888] uppercase tracking-widest">Gross Revenue</span>
+          <span className="text-[10px] text-[#888888] uppercase tracking-widest">Collected Revenue</span>
           <p className="text-2xl font-bold text-black mt-1">
             ₹{Number(metrics.totalRevenue || 0).toLocaleString('en-IN')}
           </p>
@@ -260,6 +260,39 @@ export default function AdminOrdersPage() {
                       <div className="font-bold text-black">
                         ₹{Number(order.totalAmount || 0).toLocaleString('en-IN')}
                       </div>
+                      {(() => {
+                        const isCod =
+                          (order.shippingAddress?.paymentMethod || '').toUpperCase() === 'COD' ||
+                          (!order.razorpayPaymentId && order.status !== 'PAID');
+                        const isDelivered = order.status === 'DELIVERED';
+                        const isCancelled = ['CANCELLED', 'REFUNDED', 'RTO'].includes(order.status);
+                        const isPaid = Boolean(order.razorpayPaymentId) || order.status === 'PAID' || (isCod && isDelivered);
+                        return (
+                          <div className="mt-1">
+                            <span
+                              className={`inline-block px-1.5 py-0.5 rounded text-[9px] font-bold uppercase ${
+                                isCancelled
+                                  ? 'bg-red-50 text-red-700 border border-red-200'
+                                  : isPaid
+                                  ? 'bg-emerald-50 text-emerald-700 border border-emerald-200'
+                                  : isCod
+                                  ? 'bg-amber-50 text-amber-800 border border-amber-200'
+                                  : 'bg-gray-100 text-gray-700 border border-gray-200'
+                              }`}
+                            >
+                              {isCancelled
+                                ? order.status
+                                : isPaid
+                                ? isCod
+                                  ? 'COD • PAID'
+                                  : 'PREPAID • PAID'
+                                : isCod
+                                ? 'COD • UNPAID'
+                                : 'PAYMENT PENDING'}
+                            </span>
+                          </div>
+                        );
+                      })()}
                       {order.couponCode && (
                         <div className="inline-flex items-center space-x-1 mt-1 px-1.5 py-0.5 bg-amber-50 text-amber-800 border border-amber-200 rounded text-[10px]">
                           <Tag className="w-2.5 h-2.5" />

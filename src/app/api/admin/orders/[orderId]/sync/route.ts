@@ -42,10 +42,21 @@ export async function POST(
         }
       }
 
-      if (awbCode && awbCode !== order.awbCode) {
+      let updatedStatus = order.status;
+      if (existingSr.status) {
+        const srUpper = existingSr.status.toUpperCase();
+        if (srUpper.includes('DELIVERED') && !srUpper.includes('UNDELIVERED')) updatedStatus = 'DELIVERED';
+        else if (srUpper.includes('OUT FOR DELIVERY')) updatedStatus = 'OUT_FOR_DELIVERY';
+        else if (srUpper.includes('IN TRANSIT') || srUpper.includes('SHIPPED')) updatedStatus = 'IN_TRANSIT';
+        else if (srUpper.includes('CANCEL')) updatedStatus = 'CANCELLED';
+        else if (srUpper.includes('RTO')) updatedStatus = 'RTO';
+      }
+
+      if ((awbCode && awbCode !== order.awbCode) || updatedStatus !== order.status) {
         await saveOrderToNeon({
           id: order.id,
-          awbCode,
+          awbCode: awbCode || order.awbCode,
+          status: updatedStatus,
           items: [],
         });
       }

@@ -279,7 +279,7 @@ function OrdersContent() {
               }`}
             >
               <Truck className="w-3.5 h-3.5" />
-              <span>{isExpanded ? 'Hide Order Graph' : 'Track Order'}</span>
+              <span>{isExpanded ? 'Hide Tracking' : 'Track Order'}</span>
               {isExpanded ? <ChevronUp className="w-3.5 h-3.5" /> : <ChevronDown className="w-3.5 h-3.5" />}
             </button>
 
@@ -423,7 +423,7 @@ function OrdersContent() {
               <span>MY ORDERS ({orders.length})</span>
             </h1>
             <p className="text-xs font-mono text-[#666666] mt-1">
-              Click <strong>Track Order</strong> on any purchase below to inspect its live Shiprocket order situation graph.
+              Click <strong>Track Order</strong> on any purchase below to view live Shiprocket delivery progress.
             </p>
           </div>
 

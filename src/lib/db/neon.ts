@@ -1185,6 +1185,29 @@ export interface AdminOrderRecord {
 /**
  * Fetches paginated orders and summary KPIs for /admin/orders (ORD-01).
  */
+function isOrderPaymentSettled(order: {
+  status?: string;
+  razorpayPaymentId?: string;
+  shippingAddress?: Record<string, unknown>;
+}): boolean {
+  const statusUpper = String(order.status || 'PENDING').toUpperCase();
+  if (['CANCELLED', 'REFUNDED', 'PENDING', 'RTO'].includes(statusUpper)) {
+    return false;
+  }
+
+  if (order.razorpayPaymentId && order.razorpayPaymentId.trim() !== '') {
+    return true;
+  }
+
+  const paymentMethod = String(order.shippingAddress?.paymentMethod || '').toUpperCase();
+  // COD orders only count as paid & gross revenue once delivered (cash collected)
+  if (paymentMethod === 'COD') {
+    return statusUpper === 'DELIVERED';
+  }
+
+  return statusUpper === 'PAID' || statusUpper === 'DELIVERED';
+}
+
 export async function getAllOrdersFromNeon(options?: {
   page?: number;
   limit?: number;
@@ -1207,6 +1230,36 @@ export async function getAllOrdersFromNeon(options?: {
   const searchRaw = options?.search?.trim() || '';
   const searchPattern = searchRaw ? `%${searchRaw.toLowerCase()}%` : null;
 
+  const computeMetrics = (
+    list: Array<{
+      status?: string;
+      razorpayPaymentId?: string;
+      shippingAddress?: Record<string, unknown>;
+      totalAmount?: number;
+    }>
+  ) => {
+    let paidOrders = 0;
+    let pendingOrders = 0;
+    let totalRevenue = 0;
+
+    for (const o of list) {
+      const st = String(o.status || 'PENDING').toUpperCase();
+      if (isOrderPaymentSettled(o)) {
+        paidOrders++;
+        totalRevenue += Number(o.totalAmount || 0);
+      } else if (!['CANCELLED', 'REFUNDED', 'RTO'].includes(st)) {
+        pendingOrders++;
+      }
+    }
+
+    return {
+      totalOrders: list.length,
+      paidOrders,
+      pendingOrders,
+      totalRevenue,
+    };
+  };
+
   const sql = getDb();
   if (!sql) {
     const all = Array.from(localOrders.values()).sort(
@@ -1228,12 +1281,7 @@ export async function getAllOrdersFromNeon(options?: {
     return {
       orders: filtered.slice(offset, offset + limit),
       total: filtered.length,
-      metrics: {
-        totalOrders: all.length,
-        paidOrders: all.filter((o) => ['PAID', 'CONFIRMED', 'DELIVERED', 'IN_TRANSIT'].includes(o.status)).length,
-        pendingOrders: all.filter((o) => o.status === 'PENDING').length,
-        totalRevenue: all.reduce((s, o) => s + Number(o.totalAmount || 0), 0),
-      },
+      metrics: computeMetrics(all),
     };
   }
 
@@ -1283,16 +1331,22 @@ export async function getAllOrdersFromNeon(options?: {
         )` : sql``};
     `;
 
-    const metricsRows = await sql`
+    const allMetricRows = (await sql`
       SELECT
-        COUNT(*)::int as "totalOrders",
-        COUNT(CASE WHEN status IN ('PAID', 'CONFIRMED', 'DELIVERED', 'IN_TRANSIT', 'OUT_FOR_DELIVERY') THEN 1 END)::int as "paidOrders",
-        COUNT(CASE WHEN status = 'PENDING' THEN 1 END)::int as "pendingOrders",
-        COALESCE(SUM(CASE WHEN status NOT IN ('CANCELLED', 'REFUNDED') THEN total_amount ELSE 0 END), 0)::float as "totalRevenue"
+        status,
+        razorpay_payment_id as "razorpayPaymentId",
+        shipping_address as "shippingAddress",
+        total_amount as "totalAmount"
       FROM app_orders;
-    `;
+    `) as Record<string, unknown>[];
 
-    const m = metricsRows?.[0] || {};
+    const parsedMetricOrders = (allMetricRows || []).map((r) => ({
+      status: String(r.status || 'PENDING'),
+      razorpayPaymentId: r.razorpayPaymentId ? String(r.razorpayPaymentId) : undefined,
+      shippingAddress: parseJsonField<Record<string, unknown>>(r.shippingAddress, {}),
+      totalAmount: Number(r.totalAmount || 0),
+    }));
+
     return {
       orders: (rows || []).map((r) => ({
         id: String(r.id),
@@ -1310,12 +1364,7 @@ export async function getAllOrdersFromNeon(options?: {
         createdAt: r.createdAt ? new Date(r.createdAt as string).toISOString() : new Date().toISOString(),
       })),
       total: Number(countRows?.[0]?.count || 0),
-      metrics: {
-        totalOrders: Number(m.totalOrders || 0),
-        paidOrders: Number(m.paidOrders || 0),
-        pendingOrders: Number(m.pendingOrders || 0),
-        totalRevenue: Number(m.totalRevenue || 0),
-      },
+      metrics: computeMetrics(parsedMetricOrders),
     };
   } catch (error) {
     console.error('[Neon Postgres] Error querying all orders:', error);

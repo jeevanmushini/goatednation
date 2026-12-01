@@ -26,14 +26,12 @@ const STAGES: Array<{
   label: string;
   shortLabel: string;
   percent: number;
-  x: number;
-  y: number;
 }> = [
-  { key: 'ORDER_PLACED', label: 'Order Confirmed', shortLabel: 'CONFIRMED', percent: 15, x: 70, y: 120 },
-  { key: 'MANIFESTED', label: 'Packed & Manifested', shortLabel: 'PACKED', percent: 38, x: 235, y: 98 },
-  { key: 'IN_TRANSIT', label: 'In Transit', shortLabel: 'IN TRANSIT', percent: 65, x: 400, y: 74 },
-  { key: 'OUT_FOR_DELIVERY', label: 'Out for Delivery', shortLabel: 'OUT FOR DEL.', percent: 85, x: 565, y: 50 },
-  { key: 'DELIVERED', label: 'Delivered', shortLabel: 'DELIVERED', percent: 100, x: 730, y: 28 },
+  { key: 'ORDER_PLACED', label: 'Order Confirmed', shortLabel: 'CONFIRMED', percent: 20 },
+  { key: 'MANIFESTED', label: 'Packed & Manifested', shortLabel: 'PACKED', percent: 40 },
+  { key: 'IN_TRANSIT', label: 'In Transit', shortLabel: 'IN TRANSIT', percent: 65 },
+  { key: 'OUT_FOR_DELIVERY', label: 'Out for Delivery', shortLabel: 'OUT FOR DEL.', percent: 85 },
+  { key: 'DELIVERED', label: 'Delivered', shortLabel: 'DELIVERED', percent: 100 },
 ];
 
 function resolveStageIndex(tracking: TrackingResponse | null, orderStatus: string): number {
@@ -58,23 +56,17 @@ export const OrderSituationGraph: React.FC<OrderSituationGraphProps> = ({
   const activeIdx = resolveStageIndex(tracking, orderStatus);
   const activeStage = STAGES[activeIdx];
   const progressPercent = isCancelledOrRto ? 0 : activeStage.percent;
-
-  // Build completed polyline points up to the active milestone
-  const activePathPoints = STAGES.slice(0, activeIdx + 1)
-    .map((s) => `${s.x},${s.y}`)
-    .join(' ');
-  const fullPathPoints = STAGES.map((s) => `${s.x},${s.y}`).join(' ');
-  const activeAreaPoints = `${STAGES[0].x},145 ${activePathPoints} ${activeStage.x},145`;
+  const lineFillPercent = isCancelledOrRto ? 0 : (activeIdx / (STAGES.length - 1)) * 100;
 
   return (
     <div className="mt-6 border-t-2 border-black pt-6 bg-[#FAFAFA] p-5 sm:p-6 space-y-6 font-mono">
-      {/* Graph Header */}
+      {/* Tracking Header */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
         <div>
           <div className="flex items-center space-x-2">
             <span className="inline-flex items-center space-x-1.5 text-[10px] font-bold uppercase tracking-widest px-2.5 py-0.5 bg-black text-white">
               <Truck className="w-3 h-3 text-[#FF4D00]" />
-              <span>ORDER SITUATION GRAPH</span>
+              <span>LIVE ORDER TRACKING</span>
             </span>
             {tracking?.isLive ? (
               <span className="text-[10px] font-bold uppercase px-2 py-0.5 bg-[#DCFCE7] text-[#16A34A] border border-[#86EFAC]">
@@ -111,156 +103,65 @@ export const OrderSituationGraph: React.FC<OrderSituationGraphProps> = ({
         </div>
       )}
 
-      {/* Visual Trajectory Graph */}
-      <div className="bg-white border border-[#E5E5E5] p-4 sm:p-5 overflow-x-auto">
-        <div className="min-w-[560px]">
-          <svg
-            viewBox="0 0 800 175"
-            className="w-full h-44 overflow-visible"
-            role="img"
-            aria-label={`Order ${orderId} delivery progress graph`}
-          >
-            <defs>
-              <linearGradient id={`grad-${orderId}`} x1="0" y1="0" x2="0" y2="1">
-                <stop offset="0%" stopColor="#FF4D00" stopOpacity="0.22" />
-                <stop offset="100%" stopColor="#FF4D00" stopOpacity="0.01" />
-              </linearGradient>
-            </defs>
+      {/* Horizontal Straight Orange Progress Line */}
+      <div className="bg-white border border-[#E5E5E5] p-5 sm:p-6 overflow-x-auto">
+        <div className="min-w-[520px]">
+          {/* Percentage Bar Label */}
+          <div className="flex items-center justify-between text-[10px] font-bold uppercase mb-4">
+            <span className="text-[#666666]">SHIPMENT PROGRESS</span>
+            <span className="text-[#FF4D00]">{isCancelledOrRto ? upperOrderStatus : `${progressPercent}%`}</span>
+          </div>
 
-            {/* Horizontal reference grid lines */}
-            {[28, 60, 95, 130].map((gy) => (
-              <line
-                key={gy}
-                x1="40"
-                y1={gy}
-                x2="760"
-                y2={gy}
-                stroke="#F0F0F0"
-                strokeWidth="1"
-              />
-            ))}
+          {/* Straight Horizontal Line + Step Nodes */}
+          <div className="relative pt-2 pb-2">
+            {/* Background straight grey track connecting step 1 center to step 5 center */}
+            <div className="relative mx-10">
+              <div className="h-1.5 w-full bg-[#E5E5E5] rounded-full" />
+              {/* Orange straight horizontal progress fill */}
+              {!isCancelledOrRto && (
+                <div
+                  className="h-1.5 bg-[#FF4D00] rounded-full absolute top-0 left-0 transition-all duration-500"
+                  style={{ width: `${lineFillPercent}%` }}
+                />
+              )}
 
-            {/* Baseline dashed full route */}
-            <polyline
-              fill="none"
-              stroke="#E2E2E2"
-              strokeWidth="3"
-              strokeDasharray="6 6"
-              points={fullPathPoints}
-            />
+              {/* Step Circles directly on the horizontal line */}
+              <div className="relative -mt-[17px] flex items-start justify-between">
+                {STAGES.map((stage, idx) => {
+                  const isCompleted = !isCancelledOrRto && idx < activeIdx;
+                  const isCurrent = !isCancelledOrRto && idx === activeIdx;
+                  const isActiveOrDone = isCompleted || isCurrent;
 
-            {/* Filled progression area under curve */}
-            {!isCancelledOrRto && (
-              <polygon
-                fill={`url(#grad-${orderId})`}
-                points={activeAreaPoints}
-              />
-            )}
-
-            {/* Completed solid line */}
-            {!isCancelledOrRto && (
-              <polyline
-                fill="none"
-                stroke="#111111"
-                strokeWidth="3.5"
-                strokeLinecap="round"
-                strokeLinejoin="round"
-                points={activePathPoints}
-              />
-            )}
-
-            {/* Milestone Nodes */}
-            {STAGES.map((stage, idx) => {
-              const isCompleted = !isCancelledOrRto && idx < activeIdx;
-              const isCurrent = !isCancelledOrRto && idx === activeIdx;
-
-              return (
-                <g key={stage.key}>
-                  {/* Vertical drop guide */}
-                  <line
-                    x1={stage.x}
-                    y1={stage.y}
-                    x2={stage.x}
-                    y2="145"
-                    stroke={isCurrent ? '#FF4D00' : '#EEEEEE'}
-                    strokeWidth="1"
-                    strokeDasharray="3 3"
-                  />
-
-                  {/* Pulse ring for current node */}
-                  {isCurrent && (
-                    <circle
-                      cx={stage.x}
-                      cy={stage.y}
-                      r="14"
-                      fill="#FF4D00"
-                      opacity="0.18"
-                    />
-                  )}
-
-                  {/* Node circle */}
-                  <circle
-                    cx={stage.x}
-                    cy={stage.y}
-                    r={isCurrent ? 9 : 7}
-                    fill={
-                      isCompleted
-                        ? '#16A34A'
-                        : isCurrent
-                        ? '#FF4D00'
-                        : '#FFFFFF'
-                    }
-                    stroke={
-                      isCompleted
-                        ? '#16A34A'
-                        : isCurrent
-                        ? '#000000'
-                        : '#CCCCCC'
-                    }
-                    strokeWidth="2.5"
-                  />
-
-                  {/* Node step number */}
-                  <text
-                    x={stage.x}
-                    y={stage.y + 3.5}
-                    textAnchor="middle"
-                    fontSize="9"
-                    fontWeight="bold"
-                    fill={isCompleted || isCurrent ? '#FFFFFF' : '#888888'}
-                  >
-                    {idx + 1}
-                  </text>
-
-                  {/* Percentage pill above current node */}
-                  {isCurrent && (
-                    <text
-                      x={stage.x}
-                      y={stage.y - 17}
-                      textAnchor="middle"
-                      fontSize="10"
-                      fontWeight="bold"
-                      fill="#FF4D00"
-                    >
-                      {stage.percent}%
-                    </text>
-                  )}
-
-                  {/* Stage label below */}
-                  <text
-                    x={stage.x}
-                    y="163"
-                    textAnchor="middle"
-                    fontSize="10"
-                    fontWeight={isCurrent || isCompleted ? 'bold' : 'normal'}
-                    fill={isCurrent ? '#FF4D00' : isCompleted ? '#000000' : '#888888'}
-                  >
-                    {stage.shortLabel}
-                  </text>
-                </g>
-              );
-            })}
-          </svg>
+                  return (
+                    <div key={stage.key} className="flex flex-col items-center w-20 -mx-10 text-center">
+                      <div
+                        className={`w-7 h-7 rounded-full flex items-center justify-center text-[11px] font-bold border-2 transition-all ${
+                          isCompleted
+                            ? 'bg-[#FF4D00] border-[#FF4D00] text-white'
+                            : isCurrent
+                            ? 'bg-[#FF4D00] border-[#FF4D00] text-white ring-4 ring-[#FF4D00]/25'
+                            : 'bg-white border-[#D5D5D5] text-[#999999]'
+                        }`}
+                      >
+                        {isCompleted ? <CheckCircle2 className="w-4 h-4" /> : idx + 1}
+                      </div>
+                      <span
+                        className={`mt-2.5 text-[10px] font-bold uppercase tracking-wider leading-tight ${
+                          isCurrent
+                            ? 'text-[#FF4D00]'
+                            : isActiveOrDone
+                            ? 'text-black'
+                            : 'text-[#888888]'
+                        }`}
+                      >
+                        {stage.shortLabel}
+                      </span>
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
+          </div>
         </div>
       </div>
 
@@ -314,9 +215,9 @@ export const OrderSituationGraph: React.FC<OrderSituationGraphProps> = ({
               >
                 <div className="flex items-start sm:items-center space-x-2">
                   {idx === 0 ? (
-                    <CheckCircle2 className="w-3.5 h-3.5 text-[#16A34A] shrink-0 mt-0.5 sm:mt-0" />
+                    <CheckCircle2 className="w-3.5 h-3.5 text-[#FF4D00] shrink-0 mt-0.5 sm:mt-0" />
                   ) : (
-                    <MapPin className="w-3.5 h-3.5 text-[#FF4D00] shrink-0 mt-0.5 sm:mt-0" />
+                    <MapPin className="w-3.5 h-3.5 text-[#777777] shrink-0 mt-0.5 sm:mt-0" />
                   )}
                   <div>
                     <span className="font-bold text-black">{scan.activity}</span>
