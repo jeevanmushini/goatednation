@@ -156,6 +156,10 @@ export const CheckoutModal: React.FC<CheckoutModalProps> = ({ isOpen, onClose })
       setDetailsError('Please fill in all required shipping address fields.');
       return;
     }
+    if (/^(please\s+(choose|select)|select\s+state)$/i.test(state.trim())) {
+      setDetailsError('Please enter your actual State name (not "Please Choose").');
+      return;
+    }
     if (digitsPhone.length < 10) {
       setDetailsError('Please enter a valid 10-digit Indian mobile number.');
       return;

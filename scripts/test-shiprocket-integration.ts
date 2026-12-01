@@ -13,6 +13,7 @@ import {
   verifyShiprocketWebhook,
   getShiprocketToken,
   invalidateToken,
+  assignAWB,
   checkPincodeServiceability,
   getShipmentRates,
   createShiprocketOrder,
@@ -155,6 +156,7 @@ async function main() {
     let loginCalls = 0;
     let simulate422OnLabel = false;
     let simulatePickupReject = false;
+    let simulateAwb500 = false;
 
     global.fetch = (async (input: RequestInfo | URL) => {
       const url = typeof input === 'string' ? input : input.toString();
@@ -202,6 +204,12 @@ async function main() {
       }
 
       if (url.endsWith('/courier/assign/awb')) {
+        if (simulateAwb500) {
+          return new Response(
+            JSON.stringify({ message: 'Shipment already canceled on courier panel' }),
+            { status: 500, headers: { 'Content-Type': 'application/json' } }
+          );
+        }
         return new Response(
           JSON.stringify({
             awb_assign_status: 1,
@@ -328,6 +336,11 @@ async function main() {
       const badPickup = await requestShiprocketPickup([8012345]);
       assert.strictEqual(badPickup.success, false);
       assert.ok(badPickup.error?.includes('Pickup slot unavailable'));
+
+      simulateAwb500 = true;
+      const badAwb = await assignAWB(8012345, 33);
+      assert.strictEqual(badAwb.success, false);
+      assert.ok(badAwb.error?.includes('Shipment already canceled'));
     });
   } finally {
     global.fetch = originalFetch;

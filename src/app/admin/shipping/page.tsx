@@ -404,7 +404,9 @@ export default function AdminShippingPage() {
         setCourierOrder(null);
         await fetchOrders();
       } else {
+        setCourierOrder(null);
         setBanner({ type: 'error', msg: data.error || 'Failed to assign AWB courier.' });
+        await fetchOrders();
       }
     } catch {
       setBanner({ type: 'error', msg: 'Network error while assigning AWB.' });

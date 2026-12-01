@@ -629,26 +629,42 @@ export async function createShiprocketOrder(
  */
 export async function assignAWB(
   shipmentId: number,
-  courierCompanyId: number
+  courierCompanyId?: number
 ): Promise<{ success: boolean; awbCode?: string; courierName?: string; error?: string }> {
   const token = await getShiprocketToken();
   if (!token) return { success: false, error: 'No Shiprocket credentials' };
 
   try {
+    const bodyPayload: Record<string, number> = { shipment_id: shipmentId };
+    if (courierCompanyId && Number.isFinite(courierCompanyId) && courierCompanyId > 0) {
+      bodyPayload.courier_id = courierCompanyId;
+    }
+
     const res = await shiprocketFetch(`${BASE}/courier/assign/awb`, {
       method: 'POST',
-      body: JSON.stringify({ shipment_id: shipmentId, courier_id: courierCompanyId }),
+      body: JSON.stringify(bodyPayload),
     });
 
+    const rawText = await res.text();
+    let data: Record<string, unknown> = {};
+    try {
+      data = rawText ? (JSON.parse(rawText) as Record<string, unknown>) : {};
+    } catch {
+      data = {};
+    }
+
+    const nested = ((data?.response as Record<string, unknown>)?.data || {}) as Record<string, unknown>;
+
     if (res.ok) {
-      const data = await res.json();
-      const nested = data?.response?.data;
-      const awbCode = data?.awb_code || nested?.awb_code;
-      const courierName = data?.courier_name || nested?.courier_name;
+      const awbCode = (data?.awb_code || nested?.awb_code) as string | undefined;
+      const courierName = (data?.courier_name || nested?.courier_name) as string | undefined;
       if (!awbCode || data?.awb_assign_status === 0) {
         return {
           success: false,
-          error: nested?.awb_assign_error || data?.message || 'AWB assignment pending or rejected',
+          error:
+            (nested?.awb_assign_error as string) ||
+            (data?.message as string) ||
+            'AWB assignment pending or rejected by courier',
         };
       }
       return {
@@ -657,7 +673,16 @@ export async function assignAWB(
         courierName,
       };
     }
-    return { success: false, error: `AWB assignment failed: ${res.status}` };
+
+    const detailedError =
+      (nested?.awb_assign_error as string) ||
+      (data?.message as string) ||
+      (typeof data?.errors === 'string' ? data.errors : undefined) ||
+      (rawText ? rawText.slice(0, 200) : `HTTP ${res.status}`);
+    return {
+      success: false,
+      error: `Shiprocket AWB rejected (${res.status}): ${detailedError}`,
+    };
   } catch (err) {
     return { success: false, error: String(err) };
   }

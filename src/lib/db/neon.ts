@@ -264,6 +264,11 @@ export async function initDatabaseSchema(): Promise<boolean> {
         updated_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP
       );
     `;
+    await sql`
+      ALTER TABLE app_abandoned_checkouts
+      ADD COLUMN IF NOT EXISTS recovery_email_sent BOOLEAN DEFAULT FALSE,
+      ADD COLUMN IF NOT EXISTS recovered BOOLEAN DEFAULT FALSE;
+    `.catch(() => {});
 
     // 13. Discount Coupons Table (CPN-02)
     await sql`

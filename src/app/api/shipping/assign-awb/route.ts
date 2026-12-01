@@ -40,9 +40,49 @@ export async function POST(req: NextRequest) {
     }
 
     let resolvedShipmentId = shipmentId ? Number(shipmentId) : Number(order.shipmentId || 0);
-    if ((!resolvedShipmentId || !Number.isFinite(resolvedShipmentId)) && order.shiprocketOrderId) {
+    if (order.shiprocketOrderId) {
       const sr = await getShiprocketOrderById(order.shiprocketOrderId);
-      if (sr.shipmentId) resolvedShipmentId = sr.shipmentId;
+      if (sr.success) {
+        if (sr.shipmentId && (!resolvedShipmentId || !Number.isFinite(resolvedShipmentId))) {
+          resolvedShipmentId = sr.shipmentId;
+        }
+        if (sr.status && sr.status.toUpperCase().includes('CANCEL')) {
+          await saveOrderToNeon({
+            id: order.id,
+            shipmentId: sr.shipmentId ? String(sr.shipmentId) : order.shipmentId,
+            status: 'CANCELLED',
+            trackingSyncedAt: new Date().toISOString(),
+            lastShippingError: `Order #${order.shiprocketOrderId} is CANCELED in Shiprocket`,
+            items: [],
+          }).catch(() => {});
+          return NextResponse.json(
+            {
+              success: false,
+              syncedStatus: 'CANCELLED',
+              error: `Shiprocket order #${order.shiprocketOrderId} is already CANCELED in Shiprocket. Order status has been synced to CANCELLED.`,
+            },
+            { status: 409 }
+          );
+        }
+        if (sr.awbCode) {
+          await saveOrderToNeon({
+            id: order.id,
+            shipmentId: sr.shipmentId ? String(sr.shipmentId) : order.shipmentId,
+            awbCode: sr.awbCode,
+            courierName: sr.courierName || order.courierName,
+            trackingSyncedAt: new Date().toISOString(),
+            lastShippingError: '',
+            status: order.status === 'PENDING' ? 'CONFIRMED' : order.status || 'CONFIRMED',
+            items: [],
+          }).catch(() => {});
+          return NextResponse.json({
+            success: true,
+            awbCode: sr.awbCode,
+            courierName: sr.courierName || 'Shiprocket Partner',
+            alreadyAssigned: true,
+          });
+        }
+      }
     }
 
     if (!resolvedShipmentId || !Number.isFinite(resolvedShipmentId)) {
