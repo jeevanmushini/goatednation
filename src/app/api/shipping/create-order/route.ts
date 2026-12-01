@@ -1,12 +1,16 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { createShiprocketOrder } from '../../../../lib/shiprocket';
+import { createShiprocketOrder, computePackageSpecs } from '../../../../lib/shiprocket';
 import { ShippingOrderPayload } from '../../../../types/shipping';
 import {
   saveOrderToNeon,
   getOrderByIdFromNeon,
   markCheckoutRecovered,
   incrementCouponUsageInNeon,
+  getProductsFromNeon,
+  getCmsDataFromNeon,
+  validateCouponInNeon,
 } from '../../../../lib/db/neon';
+import { Product } from '../../../../types/product';
 import { recordShipmentEvent } from '../../../../lib/shippingLedger';
 import { sendOrderConfirmationEmail } from '../../../../lib/email/mailer';
 import { requireAdmin } from '../../../../lib/auth/adminAuth';
@@ -22,22 +26,27 @@ export async function POST(req: NextRequest) {
       );
     }
 
+    const existingOrder = await getOrderByIdFromNeon(payload.orderId);
+
     // SEC-02: For Prepaid orders, require either an existing PAID/CONFIRMED order in DB or Admin auth
     if (payload.paymentMethod === 'Prepaid') {
-      const existing = await getOrderByIdFromNeon(payload.orderId);
-      const isPaid = existing && (existing.status === 'PAID' || existing.status === 'CONFIRMED');
+      const isPaid =
+        existingOrder &&
+        (existingOrder.status === 'PAID' || existingOrder.status === 'CONFIRMED');
       if (!isPaid) {
         const adminCheck = await requireAdmin(req);
         if (!adminCheck.authorized) {
           return NextResponse.json(
-            { success: false, error: 'Prepaid order payment must be verified before shipment creation.' },
+            {
+              success: false,
+              error: 'Prepaid order payment must be verified before shipment creation.',
+            },
             { status: 403 }
           );
         }
       }
     }
 
-    const existingOrder = await getOrderByIdFromNeon(payload.orderId);
     // Idempotency: if Shiprocket order already created by server verify/webhook, return it
     if (existingOrder?.shiprocketOrderId) {
       return NextResponse.json({
@@ -46,14 +55,94 @@ export async function POST(req: NextRequest) {
         data: {
           success: true,
           orderId: Number(existingOrder.shiprocketOrderId) || existingOrder.shiprocketOrderId,
+          shipmentId: existingOrder.shipmentId
+            ? Number(existingOrder.shipmentId) || existingOrder.shipmentId
+            : undefined,
           awbCode: existingOrder.awbCode || '',
-          courierName: 'Shiprocket Express',
+          courierName: existingOrder.courierName || 'Shiprocket Express',
           status: existingOrder.status || 'CONFIRMED',
         },
       });
     }
 
-    const shiprocketOrder = await createShiprocketOrder(payload);
+    // Re-calculate authoritative prices, discount & shipping charge on server (Audit Sec 4)
+    let authoritativeSubtotal = Number(payload.subtotal || 0);
+    let authoritativeDiscount = Number(payload.discount || 0);
+    let authoritativeShipping = Number(payload.shippingCharge || 0);
+    let authoritativeItems = payload.items;
+
+    if (existingOrder && existingOrder.items && existingOrder.items.length > 0 && existingOrder.totalAmount) {
+      // Reuse server-verified prepaid order amounts saved at payment creation
+      authoritativeDiscount = Number(existingOrder.discountAmount || 0);
+      authoritativeShipping = Number(existingOrder.shippingCharge || 0);
+      authoritativeSubtotal =
+        Number(existingOrder.totalAmount) + authoritativeDiscount - authoritativeShipping;
+    } else {
+      let catalog: Product[] = await getProductsFromNeon().catch(() => []);
+      if (!catalog || catalog.length === 0) {
+        const cms = await getCmsDataFromNeon<{ products?: Product[] }>().catch(() => null);
+        if (cms?.products) catalog = cms.products;
+      }
+
+      if (catalog.length > 0) {
+        let computedSubtotal = 0;
+        const resolved: ShippingOrderPayload['items'] = [];
+        for (const item of payload.items) {
+          const baseProductId = item.sku?.includes('-')
+            ? item.sku.split('-').slice(0, -1).join('-')
+            : item.sku;
+          const prod = catalog.find(
+            (p) => p.id === baseProductId || p.id === item.sku || p.title === item.name
+          );
+          if (prod) {
+            const units = Math.max(1, Math.floor(Number(item.units || 1)));
+            computedSubtotal += Number(prod.price) * units;
+            resolved.push({
+              name: prod.title,
+              sku: item.sku || `${prod.id}-STD`,
+              units,
+              sellingPrice: Number(prod.price),
+            });
+          } else {
+            resolved.push(item);
+            computedSubtotal += Number(item.sellingPrice || 0) * Math.max(1, Number(item.units || 1));
+          }
+        }
+
+        authoritativeItems = resolved;
+        authoritativeSubtotal = computedSubtotal;
+        authoritativeDiscount = 0;
+
+        if (payload.couponCode) {
+          const couponRes = await validateCouponInNeon(
+            payload.couponCode,
+            authoritativeSubtotal
+          ).catch(() => ({ valid: false, discountAmount: 0 }));
+          if (couponRes.valid && couponRes.discountAmount) {
+            authoritativeDiscount = couponRes.discountAmount;
+          }
+        }
+
+        const cmsData = await getCmsDataFromNeon<{
+          settings?: { freeShippingThreshold?: number; standardShippingRate?: number };
+        }>().catch(() => null);
+        const threshold = Number(cmsData?.settings?.freeShippingThreshold ?? 999);
+        const stdShipping = Number(cmsData?.settings?.standardShippingRate ?? 99);
+        authoritativeShipping = authoritativeSubtotal >= threshold ? 0 : stdShipping;
+      }
+    }
+
+    const specs = computePackageSpecs(authoritativeItems, payload.weight, payload.dimensions);
+    const verifiedPayload: ShippingOrderPayload = {
+      ...payload,
+      items: authoritativeItems,
+      subtotal: authoritativeSubtotal,
+      discount: authoritativeDiscount,
+      shippingCharge: authoritativeShipping,
+      weight: specs.weight,
+    };
+
+    const shiprocketOrder = await createShiprocketOrder(verifiedPayload);
 
     // SHIP-01: Do not fake success if Shiprocket returned an error
     if (!shiprocketOrder.success) {
@@ -66,17 +155,26 @@ export async function POST(req: NextRequest) {
       );
     }
 
-    const discount = Number(payload.discount || 0);
-    const totalAmount = Math.max(0, (payload.subtotal || 0) - discount + (payload.shippingCharge || 0));
+    const totalAmount = Math.max(
+      0,
+      authoritativeSubtotal - authoritativeDiscount + authoritativeShipping
+    );
 
-    // 1. Persist order details to Neon Postgres app_orders table (PROD-04)
+    // 1. Persist order + full Shiprocket shipment metadata to Neon Postgres (PROD-04 & Sec 13)
     await saveOrderToNeon({
       id: payload.orderId,
       userEmail: payload.email,
       shiprocketOrderId: shiprocketOrder.orderId ? String(shiprocketOrder.orderId) : undefined,
+      shipmentId: shiprocketOrder.shipmentId ? String(shiprocketOrder.shipmentId) : undefined,
       awbCode: shiprocketOrder.awbCode || undefined,
+      courierName: shiprocketOrder.courierName || undefined,
+      labelUrl: shiprocketOrder.labelUrl || undefined,
+      shippingCharge: authoritativeShipping,
+      packageWeight: shiprocketOrder.packageWeight ?? specs.weight,
+      trackingSyncedAt: new Date().toISOString(),
+      lastShippingError: '',
       status: 'CONFIRMED',
-      items: payload.items,
+      items: authoritativeItems,
       shippingAddress: {
         customerName: payload.customerName,
         phone: payload.phone,
@@ -87,7 +185,7 @@ export async function POST(req: NextRequest) {
         paymentMethod: payload.paymentMethod,
       },
       totalAmount,
-      discountAmount: discount,
+      discountAmount: authoritativeDiscount,
       couponCode: payload.couponCode,
     }).catch((err) => {
       console.warn('[Shipping API] Failed to record order in Neon:', err);
@@ -117,15 +215,15 @@ export async function POST(req: NextRequest) {
           to: payload.email,
           orderId: payload.orderId,
           customerName: payload.customerName || 'Collector',
-          items: (payload.items || []).map((i) => ({
+          items: (authoritativeItems || []).map((i) => ({
             title: i.name,
-            price: i.sellingPrice ?? (i as Record<string, unknown>).selling_price as number ?? 0,
+            price: i.sellingPrice ?? ((i as Record<string, unknown>).selling_price as number) ?? 0,
             quantity: i.units || 1,
             size: i.sku?.includes('-') ? i.sku.split('-').pop() : undefined,
           })),
-          subtotal: payload.subtotal || 0,
-          shippingCharge: payload.shippingCharge || 0,
-          discount,
+          subtotal: authoritativeSubtotal,
+          shippingCharge: authoritativeShipping,
+          discount: authoritativeDiscount,
           totalAmount,
           shippingAddress: {
             customerName: payload.customerName,

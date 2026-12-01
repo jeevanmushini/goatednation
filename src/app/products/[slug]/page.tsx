@@ -567,7 +567,7 @@ export default function ProductDetailPage({
                 <button
                   onClick={handleBuyNow}
                   disabled={!product.inStock || (product.stockCount ?? 1) <= 0}
-                  className="w-full py-3.5 rounded bg-[#FF4D00] hover:bg-[#e04400] text-white font-mono font-bold text-xs uppercase tracking-widest flex items-center justify-center space-x-2 transition-all active:scale-95 shadow-md disabled:opacity-40 disabled:cursor-not-allowed"
+                  className="w-full py-3.5 rounded bg-black hover:bg-[#222222] text-white font-mono font-bold text-xs uppercase tracking-widest flex items-center justify-center space-x-2 transition-all active:scale-95 shadow-md disabled:opacity-40 disabled:cursor-not-allowed"
                 >
                   <span>
                     {!product.inStock || (product.stockCount ?? 1) <= 0

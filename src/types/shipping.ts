@@ -33,6 +33,12 @@ export interface ShippingOrderPayload {
   shippingCharge: number;
   discount?: number;
   couponCode?: string;
+  weight?: number;
+  dimensions?: {
+    length: number;
+    breadth: number;
+    height: number;
+  };
   items: {
     name: string;
     sku: string;

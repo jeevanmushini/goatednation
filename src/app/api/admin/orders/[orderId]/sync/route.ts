@@ -29,15 +29,20 @@ export async function POST(
     if (order.shiprocketOrderId) {
       const existingSr = await getShiprocketOrderById(order.shiprocketOrderId);
       let awbCode = existingSr.awbCode || order.awbCode || '';
+      let courierName = existingSr.courierName || order.courierName || '';
+      const resolvedShipmentId = existingSr.shipmentId ? String(existingSr.shipmentId) : order.shipmentId;
 
       if (!awbCode && existingSr.shipmentId && addr.pincode) {
         const isCod = addr.paymentMethod === 'COD' ? 1 : 0;
         const svc = await checkPincodeServiceability(addr.pincode, undefined, isCod);
-        const courierId = (svc.availableCouriers?.find((c) => !isCod || c.codAvailable) || svc.recommendedCourier)?.courierCompanyId;
+        const picked =
+          svc.availableCouriers?.find((c) => !isCod || c.codAvailable) || svc.recommendedCourier;
+        const courierId = picked?.courierCompanyId;
         if (courierId) {
           const awbRes = await assignAWB(existingSr.shipmentId, courierId);
           if (awbRes.success && awbRes.awbCode) {
             awbCode = awbRes.awbCode;
+            courierName = awbRes.courierName || picked?.courierName || courierName;
           }
         }
       }
@@ -45,26 +50,32 @@ export async function POST(
       let updatedStatus = order.status;
       if (existingSr.status) {
         const srUpper = existingSr.status.toUpperCase();
-        if (srUpper.includes('DELIVERED') && !srUpper.includes('UNDELIVERED')) updatedStatus = 'DELIVERED';
+        if (srUpper.includes('UNDELIVERED') || srUpper.includes('NDR')) updatedStatus = 'NDR';
+        else if (srUpper.includes('DELIVERED') && !srUpper.includes('RTO')) updatedStatus = 'DELIVERED';
         else if (srUpper.includes('OUT FOR DELIVERY')) updatedStatus = 'OUT_FOR_DELIVERY';
-        else if (srUpper.includes('IN TRANSIT') || srUpper.includes('SHIPPED')) updatedStatus = 'IN_TRANSIT';
+        else if (srUpper.includes('IN TRANSIT') || srUpper.includes('SHIPPED') || srUpper.includes('PICKED UP')) updatedStatus = 'IN_TRANSIT';
         else if (srUpper.includes('CANCEL')) updatedStatus = 'CANCELLED';
         else if (srUpper.includes('RTO')) updatedStatus = 'RTO';
       }
 
-      if ((awbCode && awbCode !== order.awbCode) || updatedStatus !== order.status) {
-        await saveOrderToNeon({
-          id: order.id,
-          awbCode: awbCode || order.awbCode,
-          status: updatedStatus,
-          items: [],
-        });
-      }
+      await saveOrderToNeon({
+        id: order.id,
+        shipmentId: resolvedShipmentId,
+        awbCode: awbCode || order.awbCode,
+        courierName: courierName || order.courierName,
+        trackingSyncedAt: new Date().toISOString(),
+        lastShippingError: '',
+        status: updatedStatus,
+        items: [],
+      });
 
       return NextResponse.json({
         success: true,
         shiprocketOrderId: order.shiprocketOrderId,
+        shipmentId: resolvedShipmentId,
+        courierName,
         awbCode,
+        status: updatedStatus,
       });
     }
 
@@ -99,6 +110,13 @@ export async function POST(
     });
 
     if (!shiprocketOrder.success) {
+      await saveOrderToNeon({
+        id: order.id,
+        lastShippingError: shiprocketOrder.error || 'Shiprocket sync failed',
+        trackingSyncedAt: new Date().toISOString(),
+        status: order.status,
+        items: [],
+      }).catch(() => {});
       return NextResponse.json(
         { success: false, error: shiprocketOrder.error || 'Shiprocket sync failed' },
         { status: 502 }
@@ -106,14 +124,18 @@ export async function POST(
     }
 
     let awbCode = shiprocketOrder.awbCode || order.awbCode || '';
+    let courierName = shiprocketOrder.courierName || order.courierName || '';
     if (!awbCode && shiprocketOrder.shipmentId) {
       const isCod = addr.paymentMethod === 'COD' ? 1 : 0;
       const svc = await checkPincodeServiceability(addr.pincode, undefined, isCod);
-      const courierId = (svc.availableCouriers?.find((c) => !isCod || c.codAvailable) || svc.recommendedCourier)?.courierCompanyId;
+      const picked =
+        svc.availableCouriers?.find((c) => !isCod || c.codAvailable) || svc.recommendedCourier;
+      const courierId = picked?.courierCompanyId;
       if (courierId) {
         const awbRes = await assignAWB(shiprocketOrder.shipmentId, courierId);
         if (awbRes.success && awbRes.awbCode) {
           awbCode = awbRes.awbCode;
+          courierName = awbRes.courierName || picked?.courierName || courierName;
         }
       }
     }
@@ -122,7 +144,13 @@ export async function POST(
       id: order.id,
       userEmail: order.userEmail,
       shiprocketOrderId: shiprocketOrder.orderId ? String(shiprocketOrder.orderId) : order.shiprocketOrderId,
+      shipmentId: shiprocketOrder.shipmentId ? String(shiprocketOrder.shipmentId) : order.shipmentId,
       awbCode: awbCode || undefined,
+      courierName: courierName || undefined,
+      labelUrl: shiprocketOrder.labelUrl || order.labelUrl,
+      packageWeight: shiprocketOrder.packageWeight || order.packageWeight,
+      trackingSyncedAt: new Date().toISOString(),
+      lastShippingError: '',
       status: order.status === 'PENDING' ? 'CONFIRMED' : order.status || 'CONFIRMED',
       items,
       shippingAddress: addr,
@@ -134,6 +162,8 @@ export async function POST(
     return NextResponse.json({
       success: true,
       shiprocketOrderId: shiprocketOrder.orderId,
+      shipmentId: shiprocketOrder.shipmentId,
+      courierName,
       awbCode,
     });
   } catch (error) {

@@ -28,16 +28,53 @@ import {
   TrackingResponse,
   CourierServiceability,
 } from '../types/shipping';
+import { getSettingFromNeon, saveSettingToNeon } from './db/neon';
 
 // ─── Constants ────────────────────────────────────────────────────────────────
 
 const BASE = 'https://apiv2.shiprocket.in/v1/external';
+const SHIPROCKET_TOKEN_SETTING_KEY = 'shiprocket_auth_token';
+const SHIPROCKET_EXPIRY_SETTING_KEY = 'shiprocket_token_expiry';
+const REQUEST_TIMEOUT_MS = 15000;
+
+export function getPickupPincode(): string {
+  return (
+    process.env.PRIVATE_SHIPROCKET_PICKUP_PINCODE ||
+    process.env.NEXT_PUBLIC_SHIPROCKET_PICKUP_PINCODE ||
+    process.env.SHIPROCKET_PICKUP_PINCODE ||
+    '560054'
+  );
+}
+
+/**
+ * Computes consistent parcel weight (kg) and dimensions (cm) from order items.
+ */
+export function computePackageSpecs(
+  items: Array<{ units?: number; quantity?: number }>,
+  weightOverride?: number,
+  dimensionsOverride?: { length: number; breadth: number; height: number }
+): { weight: number; length: number; breadth: number; height: number } {
+  const totalUnits = Math.max(
+    1,
+    (items || []).reduce((sum, item) => sum + Math.max(1, Number(item.units ?? item.quantity ?? 1)), 0)
+  );
+  const weight =
+    weightOverride && weightOverride > 0
+      ? Number(weightOverride)
+      : Math.max(0.5, Number((0.45 * totalUnits).toFixed(2)));
+  return {
+    weight,
+    length: dimensionsOverride?.length || 25,
+    breadth: dimensionsOverride?.breadth || 20,
+    height: dimensionsOverride?.height || Math.min(35, 5 * totalUnits),
+  };
+}
 
 // ─── Token Cache ──────────────────────────────────────────────────────────────
 
 let cachedToken: string | null = null;
 let tokenExpiryTime = 0;
-let isAuthenticating = false;
+let authPromise: Promise<string | null> | null = null;
 
 // ─── Error Classes ────────────────────────────────────────────────────────────
 
@@ -87,6 +124,16 @@ export interface CreateOrderResponse {
   courierName?: string;
   status?: string;
   labelUrl?: string;
+  packageWeight?: number;
+  error?: string;
+}
+
+export interface PickupResponse {
+  success: boolean;
+  pickupId?: number;
+  pickupScheduledDate?: string;
+  courierName?: string;
+  status?: string;
   error?: string;
 }
 
@@ -138,7 +185,8 @@ export interface ConnectionTestResponse {
 
 /**
  * Authenticates with Shiprocket and returns a Bearer token.
- * Tokens are cached for 8 days (Shiprocket tokens are valid for 10 days).
+ * Tokens are cached for 8 days (Shiprocket tokens are valid for 10 days) in memory and Neon app_settings.
+ * Concurrent requests share a singleflight login promise to prevent duplicate auth calls.
  * Returns null when no credentials are configured (dev mode).
  */
 export async function getShiprocketToken(): Promise<string | null> {
@@ -150,50 +198,78 @@ export async function getShiprocketToken(): Promise<string | null> {
   const now = Date.now();
   if (cachedToken && now < tokenExpiryTime) return cachedToken;
 
-  // Prevent concurrent auth requests
-  if (isAuthenticating) {
-    await new Promise((resolve) => setTimeout(resolve, 500));
-    if (cachedToken && Date.now() < tokenExpiryTime) return cachedToken;
+  if (authPromise) {
+    return authPromise;
   }
 
-  isAuthenticating = true;
-  try {
-    const res = await fetch(`${BASE}/auth/login`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ email, password }),
-    });
+  authPromise = (async () => {
+    try {
+      // Check persisted token in Postgres across cold starts / multiple workers
+      try {
+        const [persistedToken, persistedExpiry] = await Promise.all([
+          getSettingFromNeon(SHIPROCKET_TOKEN_SETTING_KEY),
+          getSettingFromNeon(SHIPROCKET_EXPIRY_SETTING_KEY),
+        ]);
+        const expiryMs = persistedExpiry ? Number(persistedExpiry) : 0;
+        if (persistedToken && Number.isFinite(expiryMs) && Date.now() < expiryMs) {
+          cachedToken = persistedToken;
+          tokenExpiryTime = expiryMs;
+          return cachedToken;
+        }
+      } catch {
+        // DB unavailable in offline tests — continue to login
+      }
 
-    const data = await res.json();
+      const res = await fetch(`${BASE}/auth/login`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ email, password }),
+        signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
+      });
 
-    if (!res.ok) {
-      console.error('[Shiprocket] Login failed:', data);
-      cachedToken = null;
+      const data = await res.json();
+
+      if (!res.ok || !data?.token) {
+        console.error('[Shiprocket] Login failed with status:', res.status);
+        cachedToken = null;
+        tokenExpiryTime = 0;
+        return null;
+      }
+
+      const issuedExpiry = Date.now() + 8 * 24 * 60 * 60 * 1000;
+      cachedToken = data.token;
+      tokenExpiryTime = issuedExpiry;
+
+      // Persist asynchronously without failing the auth flow
+      Promise.all([
+        saveSettingToNeon(SHIPROCKET_TOKEN_SETTING_KEY, String(data.token)),
+        saveSettingToNeon(SHIPROCKET_EXPIRY_SETTING_KEY, String(issuedExpiry)),
+      ]).catch(() => {});
+
+      return cachedToken;
+    } catch (error) {
+      console.error('[Shiprocket] Auth network error:', error);
       return null;
+    } finally {
+      authPromise = null;
     }
+  })();
 
-    cachedToken = data.token;
-    // Cache for 8 days (tokens valid 10 days); clear 2 days early to avoid expiry during requests
-    tokenExpiryTime = now + 8 * 24 * 60 * 60 * 1000;
-    return cachedToken;
-  } catch (error) {
-    console.error('[Shiprocket] Auth network error:', error);
-    return null;
-  } finally {
-    isAuthenticating = false;
-  }
+  return authPromise;
 }
 
 /**
  * Invalidates the cached token (call when receiving 401 from any endpoint).
  */
-function invalidateToken() {
+export function invalidateToken() {
   cachedToken = null;
   tokenExpiryTime = 0;
+  saveSettingToNeon(SHIPROCKET_TOKEN_SETTING_KEY, '').catch(() => {});
+  saveSettingToNeon(SHIPROCKET_EXPIRY_SETTING_KEY, '0').catch(() => {});
 }
 
 /**
- * Makes an authenticated request; retries once on 401 by refreshing the token.
+ * Makes an authenticated request with timeout guard; retries once on 401 by refreshing the token.
  */
 async function shiprocketFetch(
   url: string,
@@ -205,6 +281,7 @@ async function shiprocketFetch(
   const makeRequest = (t: string) =>
     fetch(url, {
       ...options,
+      signal: options.signal ?? AbortSignal.timeout(REQUEST_TIMEOUT_MS),
       headers: {
         'Content-Type': 'application/json',
         Authorization: `Bearer ${t}`,
@@ -428,6 +505,7 @@ export async function createShiprocketOrder(
 
   if (token) {
     try {
+      const specs = computePackageSpecs(payload.items, payload.weight, payload.dimensions);
       const orderDate = new Date().toISOString().replace('T', ' ').substring(0, 19);
       const shiprocketPayload = {
         order_id: payload.orderId,
@@ -453,10 +531,10 @@ export async function createShiprocketOrder(
         shipping_charges: payload.shippingCharge || 0,
         total_discount: payload.discount || 0,
         sub_total: payload.subtotal,
-        length: 25,
-        breadth: 20,
-        height: 5,
-        weight: 0.5,
+        length: specs.length,
+        breadth: specs.breadth,
+        height: specs.height,
+        weight: specs.weight,
       };
 
       const res = await shiprocketFetch(`${BASE}/orders/create/adhoc`, {
@@ -473,12 +551,13 @@ export async function createShiprocketOrder(
         if (!awbCode && data.shipment_id) {
           try {
             const isCod = payload.paymentMethod === 'COD' ? 1 : 0;
-            const pickupPincode =
-              process.env.PRIVATE_SHIPROCKET_PICKUP_PINCODE ||
-              process.env.NEXT_PUBLIC_SHIPROCKET_PICKUP_PINCODE ||
-              process.env.SHIPROCKET_PICKUP_PINCODE ||
-              '560054';
-            const svc = await checkPincodeServiceability(sanitizedPincode, pickupPincode, isCod);
+            const pickupPincode = getPickupPincode();
+            const svc = await checkPincodeServiceability(
+              sanitizedPincode,
+              pickupPincode,
+              isCod,
+              String(specs.weight)
+            );
             const eligibleCourier =
               svc.availableCouriers?.find((c) => !isCod || c.codAvailable) ||
               svc.recommendedCourier;
@@ -503,6 +582,7 @@ export async function createShiprocketOrder(
           courierName,
           status: data.status || 'NEW',
           labelUrl: data.label_url,
+          packageWeight: specs.weight,
         };
       }
 
@@ -939,16 +1019,107 @@ export async function createShiprocketReturnOrder(
   };
 }
 
+// ─── Pickup Scheduling ────────────────────────────────────────────────────────
+
+/**
+ * Request courier pickup for shipments with assigned AWBs.
+ * POST /v1/external/courier/generate/pickup
+ */
+export async function requestShiprocketPickup(
+  shipmentIds: number[]
+): Promise<PickupResponse> {
+  if (!shipmentIds.length || shipmentIds.some((id) => !Number.isFinite(id) || id <= 0)) {
+    return { success: false, error: 'Valid numeric Shiprocket shipment ID is required for pickup scheduling.' };
+  }
+
+  const token = await getShiprocketToken();
+
+  if (token) {
+    try {
+      const res = await shiprocketFetch(`${BASE}/courier/generate/pickup`, {
+        method: 'POST',
+        body: JSON.stringify({ shipment_id: shipmentIds }),
+      });
+      const data = await res.json().catch(() => ({}));
+      const nested = data?.response?.data;
+
+      if (res.ok && (data?.pickup_status === 1 || nested?.status || data?.status)) {
+        return {
+          success: true,
+          pickupId: nested?.pickup_id ? Number(nested.pickup_id) : undefined,
+          pickupScheduledDate: nested?.pickup_scheduled_date || data?.pickup_scheduled_date,
+          courierName: nested?.courier_name,
+          status: nested?.status || 'SCHEDULED',
+        };
+      }
+
+      return {
+        success: false,
+        error: data?.message || nested?.other_details || `Pickup request rejected (HTTP ${res.status})`,
+      };
+    } catch (err) {
+      return {
+        success: false,
+        error: err instanceof Error ? err.message : 'Pickup request failed',
+      };
+    }
+  }
+
+  if (process.env.NODE_ENV === 'production') {
+    return { success: false, error: 'Shiprocket credentials not configured in production.' };
+  }
+
+  const tomorrow = new Date();
+  tomorrow.setDate(tomorrow.getDate() + 1);
+  return {
+    success: true,
+    pickupId: Math.floor(1000000 + Math.random() * 9000000),
+    pickupScheduledDate: tomorrow.toISOString(),
+    status: 'SCHEDULED (Mock Mode)',
+  };
+}
+
 // ─── Manifest Generation ──────────────────────────────────────────────────────
 
 /**
+ * Print an already generated manifest PDF via /manifests/print.
+ */
+export async function printShiprocketManifest(orderIds: number[]): Promise<ManifestResponse> {
+  const token = await getShiprocketToken();
+  if (!token) {
+    if (process.env.NODE_ENV === 'production') {
+      return { success: false, error: 'Shiprocket credentials not configured in production.' };
+    }
+    return { success: true, manifestUrl: `/mock-manifest-${Date.now()}.pdf` };
+  }
+
+  try {
+    const res = await shiprocketFetch(`${BASE}/manifests/print`, {
+      method: 'POST',
+      body: JSON.stringify({ order_ids: orderIds }),
+    });
+    const data = await res.json().catch(() => ({}));
+    if (res.ok && data?.manifest_url) {
+      return { success: true, manifestUrl: data.manifest_url };
+    }
+    return { success: false, error: data?.message || `Manifest print failed (${res.status})` };
+  } catch (err) {
+    return { success: false, error: err instanceof Error ? err.message : 'Manifest print error' };
+  }
+}
+
+/**
  * Generate a pickup manifest for one or more shipments.
- * This schedules a courier pickup from your warehouse.
+ * Note: Generating a manifest prepares handover paperwork; courier pickup uses requestShiprocketPickup.
  * @param shipmentIds - Array of Shiprocket shipment IDs
  */
 export async function generateManifest(
   shipmentIds: number[]
 ): Promise<ManifestResponse> {
+  if (!shipmentIds.length || shipmentIds.some((id) => !Number.isFinite(id) || id <= 0)) {
+    return { success: false, error: 'Valid numeric Shiprocket shipment ID is required.' };
+  }
+
   const token = await getShiprocketToken();
 
   if (token) {
@@ -958,17 +1129,28 @@ export async function generateManifest(
         body: JSON.stringify({ shipment_id: shipmentIds }),
       });
 
+      const data = await res.json().catch(() => ({}));
       if (res.ok) {
-        const data = await res.json();
         return {
           success: true,
           manifestUrl: data.manifest_url,
           pickupDate: data.pickup_date,
         };
       }
+      return {
+        success: false,
+        error: data?.message || `Manifest generation failed (HTTP ${res.status})`,
+      };
     } catch (err) {
-      console.warn('[Shiprocket] Manifest generation error:', err);
+      return {
+        success: false,
+        error: err instanceof Error ? err.message : 'Manifest generation error',
+      };
     }
+  }
+
+  if (process.env.NODE_ENV === 'production') {
+    return { success: false, error: 'Shiprocket credentials not configured in production.' };
   }
 
   // ── Mock Fallback ──
@@ -988,6 +1170,10 @@ export async function generateManifest(
  * @param shipmentIds - Array of shipment IDs
  */
 export async function getShippingLabel(shipmentIds: number[]): Promise<LabelResponse> {
+  if (!shipmentIds.length || shipmentIds.some((id) => !Number.isFinite(id) || id <= 0)) {
+    return { success: false, error: 'Valid numeric Shiprocket shipment ID is required to generate label.' };
+  }
+
   const token = await getShiprocketToken();
 
   if (token) {
@@ -997,16 +1183,27 @@ export async function getShippingLabel(shipmentIds: number[]): Promise<LabelResp
         body: JSON.stringify({ shipment_id: shipmentIds }),
       });
 
-      if (res.ok) {
-        const data = await res.json();
+      const data = await res.json().catch(() => ({}));
+      if (res.ok && data?.label_url) {
         return {
           success: true,
           labelUrl: data.label_url,
         };
       }
+      return {
+        success: false,
+        error: data?.message || `Label generation failed (HTTP ${res.status}). Ensure AWB is assigned first.`,
+      };
     } catch (err) {
-      console.warn('[Shiprocket] Label generation error:', err);
+      return {
+        success: false,
+        error: err instanceof Error ? err.message : 'Label generation error',
+      };
     }
+  }
+
+  if (process.env.NODE_ENV === 'production') {
+    return { success: false, error: 'Shiprocket credentials not configured in production.' };
   }
 
   // ── Mock Fallback ──
@@ -1045,8 +1242,18 @@ export async function getNDRDetails(): Promise<NDRResponse> {
         );
         return { success: true, ndrs };
       }
+      const errData = await res.json().catch(() => ({}));
+      return {
+        success: false,
+        ndrs: [],
+        error: (errData as { message?: string }).message || `Failed to fetch NDRs (HTTP ${res.status})`,
+      };
     } catch (err) {
-      console.warn('[Shiprocket] NDR fetch error:', err);
+      return {
+        success: false,
+        ndrs: [],
+        error: err instanceof Error ? err.message : 'NDR fetch error',
+      };
     }
   }
 
@@ -1061,7 +1268,7 @@ export async function retryNDRDelivery(
   awbCode: string,
   action: 'reattempt' | 'return' = 'reattempt',
   rescheduledDate?: string
-): Promise<{ success: boolean; message: string }> {
+): Promise<{ success: boolean; message: string; error?: string }> {
   const token = await getShiprocketToken();
 
   if (token) {
@@ -1077,34 +1284,75 @@ export async function retryNDRDelivery(
         body: JSON.stringify([payload]),
       });
 
+      const data = await res.json().catch(() => ({}));
       if (res.ok) {
         return { success: true, message: `NDR action "${action}" applied to ${awbCode}` };
       }
+      return {
+        success: false,
+        message: '',
+        error: data?.message || `NDR update failed (HTTP ${res.status})`,
+      };
     } catch (err) {
-      console.warn('[Shiprocket] NDR retry error:', err);
+      return {
+        success: false,
+        message: '',
+        error: err instanceof Error ? err.message : 'NDR retry error',
+      };
     }
+  }
+
+  if (process.env.NODE_ENV === 'production') {
+    return { success: false, message: '', error: 'Shiprocket credentials not configured in production.' };
   }
 
   return { success: true, message: `NDR ${action} scheduled for ${awbCode} (mock mode)` };
 }
 
-// ─── Webhook Verification ─────────────────────────────────────────────────────
+// ─── Webhook Verification & Status Normalization ──────────────────────────────
+
+function safeTimingEqual(a: string, b: string): boolean {
+  try {
+    // eslint-disable-next-line @typescript-eslint/no-require-imports
+    const crypto = require('crypto') as typeof import('crypto');
+    const bufA = Buffer.from(a, 'utf8');
+    const bufB = Buffer.from(b, 'utf8');
+    return bufA.length === bufB.length && crypto.timingSafeEqual(bufA, bufB);
+  } catch {
+    return false;
+  }
+}
 
 /**
- * Verifies a Shiprocket webhook HMAC signature.
- * Configure SHIPROCKET_WEBHOOK_SECRET in your .env.local.
- *
- * Usage in webhook route:
- *   const isValid = verifyShiprocketWebhook(rawBody, req.headers.get('x-shiprocket-hmac'));
+ * Verifies a Shiprocket webhook request.
+ * Supports Shiprocket Dashboard `x-api-key` token AND HMAC-SHA256 `x-shiprocket-hmac` signature.
  */
 export function verifyShiprocketWebhook(
   rawBody: string,
-  signature: string | null
+  signatureOrHeaders:
+    | string
+    | null
+    | { apiKey?: string | null; signature?: string | null }
 ): boolean {
   const secret = process.env.SHIPROCKET_WEBHOOK_SECRET;
-  if (!secret || !signature) return false;
+  if (!secret) return false;
 
-  // Node.js crypto (server-side only)
+  const apiKey =
+    typeof signatureOrHeaders === 'object' && signatureOrHeaders !== null
+      ? signatureOrHeaders.apiKey ?? null
+      : null;
+  const signature =
+    typeof signatureOrHeaders === 'object' && signatureOrHeaders !== null
+      ? signatureOrHeaders.signature ?? null
+      : signatureOrHeaders;
+
+  if (apiKey && safeTimingEqual(apiKey, secret)) {
+    return true;
+  }
+
+  if (!signature) return false;
+
+  // Fallback HMAC check for custom webhook relays
   try {
     // eslint-disable-next-line @typescript-eslint/no-require-imports
     const crypto = require('crypto') as typeof import('crypto');
@@ -1112,26 +1360,78 @@ export function verifyShiprocketWebhook(
       .createHmac('sha256', secret)
       .update(rawBody)
       .digest('hex');
-    return crypto.timingSafeEqual(
-      Buffer.from(expected),
-      Buffer.from(signature)
-    );
+    return safeTimingEqual(expected, signature);
   } catch {
     return false;
   }
 }
 
 /**
- * Map Shiprocket status string to our internal status enum.
+ * Map Shiprocket status string to customer tracking bar stage.
+ * Guards against 'UNDELIVERED' matching 'delivered'.
  */
 export function mapShiprocketStatus(status?: string): TrackingResponse['currentStatus'] {
   if (!status) return 'ORDER_PLACED';
   const s = status.toLowerCase();
-  if (s.includes('delivered')) return 'DELIVERED';
-  if (s.includes('out for delivery')) return 'OUT_FOR_DELIVERY';
-  if (s.includes('transit') || s.includes('shipped')) return 'IN_TRANSIT';
-  if (s.includes('manifest')) return 'MANIFESTED';
+  if (s.includes('undelivered')) return 'OUT_FOR_DELIVERY';
+  if (s.includes('delivered') && !s.includes('rto')) return 'DELIVERED';
+  if (s.includes('out for delivery') || s.includes('out_for_delivery')) return 'OUT_FOR_DELIVERY';
+  if (s.includes('transit') || s.includes('shipped') || s.includes('picked up')) return 'IN_TRANSIT';
+  if (s.includes('manifest') || s.includes('pickup scheduled') || s.includes('awb')) return 'MANIFESTED';
   return 'ORDER_PLACED';
+}
+
+/**
+ * Normalize Shiprocket webhook/API status string to internal order lifecycle status.
+ * Returns null if no status change should be forced (e.g., unrecognized info event).
+ */
+export function normalizeShiprocketOrderStatus(status?: string): string | null {
+  if (!status) return null;
+  const s = status.toLowerCase().trim();
+  if (s.includes('rto')) return 'RTO';
+  if (s.includes('undelivered') || s.includes('ndr') || s.includes('failed delivery')) return 'NDR';
+  if (s.includes('cancel')) return 'CANCELLED';
+  if (s.includes('delivered')) return 'DELIVERED';
+  if (s.includes('out for delivery') || s.includes('out_for_delivery')) return 'OUT_FOR_DELIVERY';
+  if (s.includes('in transit') || s.includes('in_transit') || s.includes('shipped') || s.includes('picked up')) {
+    return 'IN_TRANSIT';
+  }
+  if (s.includes('manifest') || s.includes('pickup scheduled') || s.includes('pickup_scheduled') || s.includes('booked')) {
+    return 'CONFIRMED';
+  }
+  return null;
+}
+
+const ORDER_STATUS_RANK: Record<string, number> = {
+  PENDING: 1,
+  PAID: 2,
+  CONFIRMED: 3,
+  MANIFESTED: 4,
+  IN_TRANSIT: 5,
+  OUT_FOR_DELIVERY: 6,
+  NDR: 6,
+  DELIVERED: 7,
+  RETURN_REQUESTED: 8,
+  REFUNDED: 9,
+  RTO: 8,
+  CANCELLED: 9,
+};
+
+/**
+ * Prevents repeated or out-of-order webhook events from rolling terminal or ahead orders backwards.
+ */
+export function isOrderTransitionAllowed(currentStatus: string | undefined, nextStatus: string): boolean {
+  const cur = (currentStatus || 'PENDING').toUpperCase();
+  const next = nextStatus.toUpperCase();
+  if (cur === next) return false;
+  if (['DELIVERED', 'REFUNDED', 'RETURN_REQUESTED', 'CANCELLED', 'RTO'].includes(cur)) {
+    // Allow DELIVERED -> RETURN_REQUESTED / REFUNDED only, never back to transit
+    if (cur === 'DELIVERED' && (next === 'RETURN_REQUESTED' || next === 'REFUNDED')) return true;
+    return false;
+  }
+  const curRank = ORDER_STATUS_RANK[cur] ?? 0;
+  const nextRank = ORDER_STATUS_RANK[next] ?? 0;
+  return nextRank >= curRank;
 }
 
 // ─── Helpers ──────────────────────────────────────────────────────────────────

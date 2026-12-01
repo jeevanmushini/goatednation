@@ -80,7 +80,13 @@ export async function POST(req: NextRequest) {
             await saveOrderToNeon({
               id: order.id,
               shiprocketOrderId: sr.orderId ? String(sr.orderId) : undefined,
+              shipmentId: sr.shipmentId ? String(sr.shipmentId) : undefined,
               awbCode: sr.awbCode || undefined,
+              courierName: sr.courierName || undefined,
+              labelUrl: sr.labelUrl || undefined,
+              packageWeight: sr.packageWeight,
+              trackingSyncedAt: new Date().toISOString(),
+              lastShippingError: '',
               status: 'CONFIRMED',
               items: [],
             });

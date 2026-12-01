@@ -223,13 +223,22 @@ export async function initDatabaseSchema(): Promise<boolean> {
 
     await sql`CREATE INDEX IF NOT EXISTS idx_ticket_messages_ticket_id ON app_ticket_messages(ticket_id);`;
 
-    // 11. Delivery, Review & Discount Columns on Orders & Users
+    // 11. Delivery, Review, Shipping Metadata & Discount Columns on Orders & Users
     await sql`
       ALTER TABLE app_orders 
       ADD COLUMN IF NOT EXISTS delivered_at TIMESTAMP WITH TIME ZONE,
       ADD COLUMN IF NOT EXISTS review_email_sent BOOLEAN DEFAULT FALSE,
       ADD COLUMN IF NOT EXISTS discount_amount NUMERIC(10, 2) DEFAULT 0,
-      ADD COLUMN IF NOT EXISTS coupon_code TEXT;
+      ADD COLUMN IF NOT EXISTS coupon_code TEXT,
+      ADD COLUMN IF NOT EXISTS shipment_id TEXT,
+      ADD COLUMN IF NOT EXISTS courier_name TEXT,
+      ADD COLUMN IF NOT EXISTS label_url TEXT,
+      ADD COLUMN IF NOT EXISTS manifest_url TEXT,
+      ADD COLUMN IF NOT EXISTS pickup_status TEXT,
+      ADD COLUMN IF NOT EXISTS shipping_charge NUMERIC(10, 2) DEFAULT 0,
+      ADD COLUMN IF NOT EXISTS package_weight NUMERIC(6, 2) DEFAULT 0.5,
+      ADD COLUMN IF NOT EXISTS tracking_synced_at TIMESTAMP WITH TIME ZONE,
+      ADD COLUMN IF NOT EXISTS last_shipping_error TEXT;
     `;
     await sql`
       ALTER TABLE app_orders
@@ -484,7 +493,16 @@ export async function saveOrderToNeon(order: {
   razorpayOrderId?: string;
   razorpayPaymentId?: string;
   shiprocketOrderId?: string;
+  shipmentId?: string;
   awbCode?: string;
+  courierName?: string;
+  labelUrl?: string;
+  manifestUrl?: string;
+  pickupStatus?: string;
+  shippingCharge?: number;
+  packageWeight?: number;
+  trackingSyncedAt?: string;
+  lastShippingError?: string | null;
   status?: string;
   items: unknown;
   shippingAddress?: unknown;
@@ -505,7 +523,21 @@ export async function saveOrderToNeon(order: {
     razorpayOrderId: order.razorpayOrderId || existingLocal?.razorpayOrderId,
     razorpayPaymentId: order.razorpayPaymentId || existingLocal?.razorpayPaymentId,
     shiprocketOrderId: order.shiprocketOrderId || existingLocal?.shiprocketOrderId,
+    shipmentId: order.shipmentId || existingLocal?.shipmentId,
     awbCode: order.awbCode || existingLocal?.awbCode,
+    courierName: order.courierName || existingLocal?.courierName,
+    labelUrl: order.labelUrl || existingLocal?.labelUrl,
+    manifestUrl: order.manifestUrl || existingLocal?.manifestUrl,
+    pickupStatus: order.pickupStatus || existingLocal?.pickupStatus,
+    shippingCharge:
+      order.shippingCharge !== undefined ? order.shippingCharge : existingLocal?.shippingCharge,
+    packageWeight:
+      order.packageWeight !== undefined ? order.packageWeight : existingLocal?.packageWeight,
+    trackingSyncedAt: order.trackingSyncedAt || existingLocal?.trackingSyncedAt,
+    lastShippingError:
+      order.lastShippingError !== undefined
+        ? order.lastShippingError ?? undefined
+        : existingLocal?.lastShippingError,
     status: order.status || existingLocal?.status || 'PENDING',
     items: incomingItems.length > 0 ? incomingItems : existingLocal?.items || [],
     shippingAddress:
@@ -529,10 +561,14 @@ export async function saveOrderToNeon(order: {
     if (!schemaInitialized) await initDatabaseSchema();
     const itemsJson = JSON.stringify(incomingItems);
     const addressJson = JSON.stringify(incomingAddr);
+    const shouldClearShippingError = order.lastShippingError === '';
     await sql`
       INSERT INTO app_orders (
         id, user_email, razorpay_order_id, razorpay_payment_id,
-        shiprocket_order_id, awb_code, status, items, shipping_address,
+        shiprocket_order_id, shipment_id, awb_code, courier_name,
+        label_url, manifest_url, pickup_status, shipping_charge,
+        package_weight, tracking_synced_at, last_shipping_error,
+        status, items, shipping_address,
         total_amount, discount_amount, coupon_code, created_at
       )
       VALUES (
@@ -541,7 +577,16 @@ export async function saveOrderToNeon(order: {
         ${order.razorpayOrderId || null},
         ${order.razorpayPaymentId || null},
         ${order.shiprocketOrderId || null},
+        ${order.shipmentId || null},
         ${order.awbCode || null},
+        ${order.courierName || null},
+        ${order.labelUrl || null},
+        ${order.manifestUrl || null},
+        ${order.pickupStatus || null},
+        ${order.shippingCharge ?? 0},
+        ${order.packageWeight ?? 0.5},
+        ${order.trackingSyncedAt || null},
+        ${order.lastShippingError || null},
         ${order.status || 'PENDING'},
         ${itemsJson}::jsonb,
         ${addressJson}::jsonb,
@@ -556,7 +601,20 @@ export async function saveOrderToNeon(order: {
         razorpay_order_id = COALESCE(NULLIF(EXCLUDED.razorpay_order_id, ''), app_orders.razorpay_order_id),
         razorpay_payment_id = COALESCE(NULLIF(EXCLUDED.razorpay_payment_id, ''), app_orders.razorpay_payment_id),
         shiprocket_order_id = COALESCE(NULLIF(EXCLUDED.shiprocket_order_id, ''), app_orders.shiprocket_order_id),
+        shipment_id = COALESCE(NULLIF(EXCLUDED.shipment_id, ''), app_orders.shipment_id),
         awb_code = COALESCE(NULLIF(EXCLUDED.awb_code, ''), app_orders.awb_code),
+        courier_name = COALESCE(NULLIF(EXCLUDED.courier_name, ''), app_orders.courier_name),
+        label_url = COALESCE(NULLIF(EXCLUDED.label_url, ''), app_orders.label_url),
+        manifest_url = COALESCE(NULLIF(EXCLUDED.manifest_url, ''), app_orders.manifest_url),
+        pickup_status = COALESCE(NULLIF(EXCLUDED.pickup_status, ''), app_orders.pickup_status),
+        shipping_charge = CASE WHEN EXCLUDED.shipping_charge > 0 THEN EXCLUDED.shipping_charge ELSE app_orders.shipping_charge END,
+        package_weight = CASE WHEN EXCLUDED.package_weight > 0 THEN EXCLUDED.package_weight ELSE app_orders.package_weight END,
+        tracking_synced_at = COALESCE(EXCLUDED.tracking_synced_at, app_orders.tracking_synced_at),
+        last_shipping_error = CASE
+          WHEN ${shouldClearShippingError} THEN NULL
+          WHEN EXCLUDED.last_shipping_error IS NOT NULL AND EXCLUDED.last_shipping_error <> '' THEN EXCLUDED.last_shipping_error
+          ELSE app_orders.last_shipping_error
+        END,
         items = CASE WHEN jsonb_array_length(EXCLUDED.items) > 0 THEN EXCLUDED.items ELSE app_orders.items END,
         shipping_address = CASE WHEN EXCLUDED.shipping_address <> '{}'::jsonb THEN EXCLUDED.shipping_address ELSE app_orders.shipping_address END,
         total_amount = CASE WHEN EXCLUDED.total_amount > 0 THEN EXCLUDED.total_amount ELSE app_orders.total_amount END,
@@ -1093,7 +1151,16 @@ export async function getOrderByIdFromNeon(
   razorpayOrderId?: string;
   razorpayPaymentId?: string;
   shiprocketOrderId?: string;
+  shipmentId?: string;
   awbCode?: string;
+  courierName?: string;
+  labelUrl?: string;
+  manifestUrl?: string;
+  pickupStatus?: string;
+  shippingCharge?: number;
+  packageWeight?: number;
+  trackingSyncedAt?: string;
+  lastShippingError?: string;
   status?: string;
   items?: unknown[];
   shippingAddress?: Record<string, unknown>;
@@ -1109,7 +1176,8 @@ export async function getOrderByIdFromNeon(
       (o) =>
         o.razorpayOrderId === orderIdOrAwb ||
         o.awbCode === orderIdOrAwb ||
-        o.shiprocketOrderId === orderIdOrAwb
+        o.shiprocketOrderId === orderIdOrAwb ||
+        o.shipmentId === orderIdOrAwb
     ) ||
     null;
 
@@ -1125,7 +1193,16 @@ export async function getOrderByIdFromNeon(
         razorpay_order_id as "razorpayOrderId", 
         razorpay_payment_id as "razorpayPaymentId", 
         shiprocket_order_id as "shiprocketOrderId", 
+        shipment_id as "shipmentId",
         awb_code as "awbCode", 
+        courier_name as "courierName",
+        label_url as "labelUrl",
+        manifest_url as "manifestUrl",
+        pickup_status as "pickupStatus",
+        shipping_charge as "shippingCharge",
+        package_weight as "packageWeight",
+        tracking_synced_at as "trackingSyncedAt",
+        last_shipping_error as "lastShippingError",
         status, 
         items, 
         shipping_address as "shippingAddress", 
@@ -1139,6 +1216,7 @@ export async function getOrderByIdFromNeon(
          OR razorpay_order_id = ${orderIdOrAwb} 
          OR awb_code = ${orderIdOrAwb}
          OR shiprocket_order_id = ${orderIdOrAwb}
+         OR shipment_id = ${orderIdOrAwb}
       LIMIT 1;
     `;
     if (rows && rows.length > 0) {
@@ -1149,7 +1227,16 @@ export async function getOrderByIdFromNeon(
         razorpayOrderId: r.razorpayOrderId ? String(r.razorpayOrderId) : undefined,
         razorpayPaymentId: r.razorpayPaymentId ? String(r.razorpayPaymentId) : undefined,
         shiprocketOrderId: r.shiprocketOrderId ? String(r.shiprocketOrderId) : undefined,
+        shipmentId: r.shipmentId ? String(r.shipmentId) : undefined,
         awbCode: r.awbCode ? String(r.awbCode) : undefined,
+        courierName: r.courierName ? String(r.courierName) : undefined,
+        labelUrl: r.labelUrl ? String(r.labelUrl) : undefined,
+        manifestUrl: r.manifestUrl ? String(r.manifestUrl) : undefined,
+        pickupStatus: r.pickupStatus ? String(r.pickupStatus) : undefined,
+        shippingCharge: r.shippingCharge !== null && r.shippingCharge !== undefined ? Number(r.shippingCharge) : undefined,
+        packageWeight: r.packageWeight !== null && r.packageWeight !== undefined ? Number(r.packageWeight) : undefined,
+        trackingSyncedAt: r.trackingSyncedAt ? new Date(r.trackingSyncedAt as string).toISOString() : undefined,
+        lastShippingError: r.lastShippingError ? String(r.lastShippingError) : undefined,
         status: r.status ? String(r.status) : undefined,
         items: parseJsonField<unknown[]>(r.items, []),
         shippingAddress: parseJsonField<Record<string, unknown>>(r.shippingAddress, {}),
@@ -1173,7 +1260,16 @@ export interface AdminOrderRecord {
   razorpayOrderId?: string;
   razorpayPaymentId?: string;
   shiprocketOrderId?: string;
+  shipmentId?: string;
   awbCode?: string;
+  courierName?: string;
+  labelUrl?: string;
+  manifestUrl?: string;
+  pickupStatus?: string;
+  shippingCharge?: number;
+  packageWeight?: number;
+  trackingSyncedAt?: string;
+  lastShippingError?: string;
   status: string;
   items: unknown[];
   shippingAddress: Record<string, unknown>;
@@ -1298,7 +1394,16 @@ export async function getAllOrdersFromNeon(options?: {
         razorpay_order_id as "razorpayOrderId",
         razorpay_payment_id as "razorpayPaymentId",
         shiprocket_order_id as "shiprocketOrderId",
+        shipment_id as "shipmentId",
         awb_code as "awbCode",
+        courier_name as "courierName",
+        label_url as "labelUrl",
+        manifest_url as "manifestUrl",
+        pickup_status as "pickupStatus",
+        shipping_charge as "shippingCharge",
+        package_weight as "packageWeight",
+        tracking_synced_at as "trackingSyncedAt",
+        last_shipping_error as "lastShippingError",
         status,
         items,
         shipping_address as "shippingAddress",
@@ -1358,13 +1463,31 @@ export async function getAllOrdersFromNeon(options?: {
         razorpayOrderId: r.razorpayOrderId ? String(r.razorpayOrderId) : undefined,
         razorpayPaymentId: r.razorpayPaymentId ? String(r.razorpayPaymentId) : undefined,
         shiprocketOrderId: r.shiprocketOrderId ? String(r.shiprocketOrderId) : undefined,
+        shipmentId: r.shipmentId ? String(r.shipmentId) : undefined,
         awbCode: r.awbCode ? String(r.awbCode) : undefined,
+        courierName: r.courierName ? String(r.courierName) : undefined,
+        labelUrl: r.labelUrl ? String(r.labelUrl) : undefined,
+        manifestUrl: r.manifestUrl ? String(r.manifestUrl) : undefined,
+        pickupStatus: r.pickupStatus ? String(r.pickupStatus) : undefined,
+        shippingCharge:
+          r.shippingCharge !== null && r.shippingCharge !== undefined
+            ? Number(r.shippingCharge)
+            : undefined,
+        packageWeight:
+          r.packageWeight !== null && r.packageWeight !== undefined
+            ? Number(r.packageWeight)
+            : undefined,
+        trackingSyncedAt: r.trackingSyncedAt
+          ? new Date(r.trackingSyncedAt as string).toISOString()
+          : undefined,
+        lastShippingError: r.lastShippingError ? String(r.lastShippingError) : undefined,
         status: String(r.status || 'PENDING'),
         items: parseJsonField<unknown[]>(r.items, []),
         shippingAddress: parseJsonField<Record<string, unknown>>(r.shippingAddress, {}),
         totalAmount: Number(r.totalAmount || 0),
         discountAmount: Number(r.discountAmount || 0),
         couponCode: r.couponCode ? String(r.couponCode) : undefined,
+        deliveredAt: r.deliveredAt ? new Date(r.deliveredAt as string).toISOString() : undefined,
         createdAt: r.createdAt ? new Date(r.createdAt as string).toISOString() : new Date().toISOString(),
       })),
       total: Number(countRows?.[0]?.count || 0),
@@ -1968,10 +2091,12 @@ export async function markOrderDelivered(orderIdOrAwb: string): Promise<boolean>
       UPDATE app_orders
       SET 
         status = 'DELIVERED',
-        delivered_at = COALESCE(delivered_at, CURRENT_TIMESTAMP)
+        delivered_at = COALESCE(delivered_at, CURRENT_TIMESTAMP),
+        tracking_synced_at = CURRENT_TIMESTAMP
       WHERE id = ${orderIdOrAwb} 
          OR awb_code = ${orderIdOrAwb} 
-         OR razorpay_order_id = ${orderIdOrAwb};
+         OR razorpay_order_id = ${orderIdOrAwb}
+         OR shiprocket_order_id = ${orderIdOrAwb};
     `;
     return true;
   } catch (error) {
