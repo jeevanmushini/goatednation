@@ -19,10 +19,11 @@ async function handleDispatch(req: NextRequest) {
   try {
     const authHeader = req.headers.get('authorization');
     const cronSecret = process.env.CRON_SECRET;
+    if (process.env.NODE_ENV === 'production' && !cronSecret) {
+      return NextResponse.json({ error: 'CRON_SECRET is not configured in production' }, { status: 500 });
+    }
     if (cronSecret && authHeader !== `Bearer ${cronSecret}`) {
-      if (process.env.NODE_ENV === 'production') {
-        return NextResponse.json({ error: 'Unauthorized cron trigger' }, { status: 401 });
-      }
+      return NextResponse.json({ error: 'Unauthorized cron trigger' }, { status: 401 });
     }
 
     const appUrl = process.env.NEXT_PUBLIC_APP_URL || process.env.SITE_URL || 'https://goatednation.com';

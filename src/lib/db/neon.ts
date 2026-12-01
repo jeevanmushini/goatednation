@@ -5,14 +5,16 @@ import { Product } from '../../types/product';
 import { Ticket, TicketMessage, TicketMetrics } from '../../types/ticket';
 
 // Authoritative Aiven Managed PostgreSQL SQL Client
-let cachedSql: any = null;
-let schemaInitialized = true;
+type SqlClient = ReturnType<typeof postgres>;
+let cachedSql: SqlClient | null = null;
+let schemaInitialized = false;
+let initPromise: Promise<boolean> | null = null;
 
 /**
  * Returns a configured SQL client for Aiven Managed PostgreSQL.
  * Returns null if database URL is not set.
  */
-export function getDb(): any {
+export function getDb(): SqlClient | null {
   let dbUrl =
     process.env.AIVEN_DATABASE_URL ||
     process.env.DATABASE_URL;
@@ -44,7 +46,9 @@ export async function initDatabaseSchema(): Promise<boolean> {
   const sql = getDb();
   if (!sql) return false;
   if (schemaInitialized) return true;
+  if (initPromise) return initPromise;
 
+  initPromise = (async () => {
   try {
     // 1. CMS State Table
     await sql`
@@ -91,7 +95,9 @@ export async function initDatabaseSchema(): Promise<boolean> {
         status TEXT DEFAULT 'PENDING',
         items JSONB NOT NULL,
         shipping_address JSONB,
-        total_amount INTEGER,
+        total_amount NUMERIC(10, 2),
+        discount_amount NUMERIC(10, 2) DEFAULT 0,
+        coupon_code TEXT,
         created_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP
       );
     `;
@@ -217,11 +223,21 @@ export async function initDatabaseSchema(): Promise<boolean> {
 
     await sql`CREATE INDEX IF NOT EXISTS idx_ticket_messages_ticket_id ON app_ticket_messages(ticket_id);`;
 
-    // 11. Delivery & Review Tracking Columns on Orders
+    // 11. Delivery, Review & Discount Columns on Orders & Users
     await sql`
       ALTER TABLE app_orders 
       ADD COLUMN IF NOT EXISTS delivered_at TIMESTAMP WITH TIME ZONE,
-      ADD COLUMN IF NOT EXISTS review_email_sent BOOLEAN DEFAULT FALSE;
+      ADD COLUMN IF NOT EXISTS review_email_sent BOOLEAN DEFAULT FALSE,
+      ADD COLUMN IF NOT EXISTS discount_amount NUMERIC(10, 2) DEFAULT 0,
+      ADD COLUMN IF NOT EXISTS coupon_code TEXT;
+    `;
+    await sql`
+      ALTER TABLE app_orders
+      ALTER COLUMN total_amount TYPE NUMERIC(10, 2);
+    `.catch(() => {});
+    await sql`
+      ALTER TABLE app_users
+      ADD COLUMN IF NOT EXISTS notification_prefs JSONB DEFAULT '{"orderUpdates":true,"newDrops":true,"promotions":false}'::jsonb;
     `;
 
     // 12. Abandoned Checkouts Table
@@ -240,15 +256,69 @@ export async function initDatabaseSchema(): Promise<boolean> {
       );
     `;
 
+    // 13. Discount Coupons Table (CPN-02)
+    await sql`
+      CREATE TABLE IF NOT EXISTS app_coupons (
+        id TEXT PRIMARY KEY,
+        code TEXT UNIQUE NOT NULL,
+        discount_type TEXT NOT NULL DEFAULT 'PERCENT',
+        discount_value NUMERIC NOT NULL,
+        min_order_amount NUMERIC DEFAULT 0,
+        max_discount_amount NUMERIC,
+        usage_limit INTEGER,
+        used_count INTEGER DEFAULT 0,
+        expires_at TIMESTAMP WITH TIME ZONE,
+        is_active BOOLEAN DEFAULT TRUE,
+        description TEXT,
+        created_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP
+      );
+    `;
+
+    // Seed default coupons idempotently
+    await sql`
+      INSERT INTO app_coupons (id, code, discount_type, discount_value, min_order_amount, is_active, description)
+      VALUES
+        ('cpn_welcome10', 'WELCOME10', 'PERCENT', 10, 0, TRUE, '10% off your first Syndicate drop'),
+        ('cpn_diwali10', 'DIWALI10', 'PERCENT', 10, 0, TRUE, '10% festive drop discount'),
+        ('cpn_cult15', 'CULT15', 'PERCENT', 15, 1999, TRUE, '15% off orders above ₹1,999')
+      ON CONFLICT (code) DO NOTHING;
+    `;
+
+    // 14. Newsletter Subscribers Table
+    await sql`
+      CREATE TABLE IF NOT EXISTS app_newsletter_subscribers (
+        id TEXT PRIMARY KEY,
+        email TEXT UNIQUE NOT NULL,
+        created_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP
+      );
+    `;
+
+    // 15. Secondary & Functional Indexes
     await sql`CREATE INDEX IF NOT EXISTS idx_abandoned_email ON app_abandoned_checkouts(email);`;
+    await sql`CREATE INDEX IF NOT EXISTS idx_abandoned_email_lower ON app_abandoned_checkouts(LOWER(email));`;
     await sql`CREATE INDEX IF NOT EXISTS idx_abandoned_sent ON app_abandoned_checkouts(recovery_email_sent);`;
+    await sql`CREATE INDEX IF NOT EXISTS idx_orders_razorpay_order_id ON app_orders(razorpay_order_id);`;
+    await sql`CREATE INDEX IF NOT EXISTS idx_orders_awb_code ON app_orders(awb_code);`;
+    await sql`CREATE INDEX IF NOT EXISTS idx_orders_shiprocket_order_id ON app_orders(shiprocket_order_id);`;
+    await sql`CREATE INDEX IF NOT EXISTS idx_orders_user_email_lower ON app_orders(LOWER(user_email));`;
+    await sql`CREATE INDEX IF NOT EXISTS idx_orders_review_nudge ON app_orders(status, delivered_at, review_email_sent);`;
+    await sql`CREATE INDEX IF NOT EXISTS idx_reviews_product_id ON app_reviews(product_id);`;
+    await sql`CREATE INDEX IF NOT EXISTS idx_products_is_active ON app_products(is_active);`;
+    await sql`CREATE INDEX IF NOT EXISTS idx_users_email_lower ON app_users(LOWER(email));`;
+    await sql`CREATE INDEX IF NOT EXISTS idx_pwd_resets_email_lower ON app_password_resets(LOWER(email));`;
+    await sql`CREATE INDEX IF NOT EXISTS idx_tickets_email_lower ON app_tickets(LOWER(customer_email));`;
 
     schemaInitialized = true;
     return true;
   } catch (error) {
     console.error('[Neon Postgres] Schema initialization error:', error);
     return false;
+  } finally {
+    initPromise = null;
   }
+  })();
+
+  return initPromise;
 }
 
 export function parseJsonField<T>(field: unknown, defaultValue: T): T {
@@ -403,7 +473,7 @@ export async function upsertUserInNeon(user: {
   }
 }
 
-const localOrders = new Map<string, any>();
+const localOrders = new Map<string, AdminOrderRecord>();
 
 /**
  * Saves or updates an order in Neon Postgres (PROD-04).
@@ -419,32 +489,51 @@ export async function saveOrderToNeon(order: {
   items: unknown;
   shippingAddress?: unknown;
   totalAmount?: number;
+  discountAmount?: number;
+  couponCode?: string;
 }): Promise<boolean> {
+  const existingLocal = localOrders.get(order.id);
+  const incomingItems = Array.isArray(order.items) ? order.items : [];
+  const incomingAddr =
+    order.shippingAddress && typeof order.shippingAddress === 'object'
+      ? (order.shippingAddress as Record<string, unknown>)
+      : {};
+
   localOrders.set(order.id, {
     id: order.id,
-    userEmail: order.userEmail,
-    razorpayOrderId: order.razorpayOrderId,
-    razorpayPaymentId: order.razorpayPaymentId,
-    shiprocketOrderId: order.shiprocketOrderId,
-    awbCode: order.awbCode,
-    status: order.status || 'PENDING',
-    items: order.items || [],
-    shippingAddress: order.shippingAddress || {},
-    totalAmount: order.totalAmount || 0,
-    createdAt: new Date().toISOString(),
+    userEmail: order.userEmail || existingLocal?.userEmail,
+    razorpayOrderId: order.razorpayOrderId || existingLocal?.razorpayOrderId,
+    razorpayPaymentId: order.razorpayPaymentId || existingLocal?.razorpayPaymentId,
+    shiprocketOrderId: order.shiprocketOrderId || existingLocal?.shiprocketOrderId,
+    awbCode: order.awbCode || existingLocal?.awbCode,
+    status: order.status || existingLocal?.status || 'PENDING',
+    items: incomingItems.length > 0 ? incomingItems : existingLocal?.items || [],
+    shippingAddress:
+      Object.keys(incomingAddr).length > 0 ? incomingAddr : existingLocal?.shippingAddress || {},
+    totalAmount:
+      order.totalAmount && order.totalAmount > 0
+        ? order.totalAmount
+        : existingLocal?.totalAmount || 0,
+    discountAmount:
+      order.discountAmount && order.discountAmount > 0
+        ? order.discountAmount
+        : existingLocal?.discountAmount || 0,
+    couponCode: order.couponCode || existingLocal?.couponCode,
+    createdAt: existingLocal?.createdAt || new Date().toISOString(),
   });
 
   const sql = getDb();
-  if (!sql) return true;
+  if (!sql) return process.env.NODE_ENV !== 'production';
 
   try {
     if (!schemaInitialized) await initDatabaseSchema();
-    const itemsJson = JSON.stringify(order.items || []);
-    const addressJson = JSON.stringify(order.shippingAddress || {});
+    const itemsJson = JSON.stringify(incomingItems);
+    const addressJson = JSON.stringify(incomingAddr);
     await sql`
       INSERT INTO app_orders (
         id, user_email, razorpay_order_id, razorpay_payment_id,
-        shiprocket_order_id, awb_code, status, items, shipping_address, total_amount, created_at
+        shiprocket_order_id, awb_code, status, items, shipping_address,
+        total_amount, discount_amount, coupon_code, created_at
       )
       VALUES (
         ${order.id},
@@ -457,13 +546,22 @@ export async function saveOrderToNeon(order: {
         ${itemsJson}::jsonb,
         ${addressJson}::jsonb,
         ${order.totalAmount || 0},
+        ${order.discountAmount || 0},
+        ${order.couponCode || null},
         CURRENT_TIMESTAMP
       )
       ON CONFLICT (id)
       DO UPDATE SET
-        razorpay_payment_id = COALESCE(EXCLUDED.razorpay_payment_id, app_orders.razorpay_payment_id),
-        shiprocket_order_id = COALESCE(EXCLUDED.shiprocket_order_id, app_orders.shiprocket_order_id),
-        awb_code = COALESCE(EXCLUDED.awb_code, app_orders.awb_code),
+        user_email = COALESCE(NULLIF(EXCLUDED.user_email, ''), app_orders.user_email),
+        razorpay_order_id = COALESCE(NULLIF(EXCLUDED.razorpay_order_id, ''), app_orders.razorpay_order_id),
+        razorpay_payment_id = COALESCE(NULLIF(EXCLUDED.razorpay_payment_id, ''), app_orders.razorpay_payment_id),
+        shiprocket_order_id = COALESCE(NULLIF(EXCLUDED.shiprocket_order_id, ''), app_orders.shiprocket_order_id),
+        awb_code = COALESCE(NULLIF(EXCLUDED.awb_code, ''), app_orders.awb_code),
+        items = CASE WHEN jsonb_array_length(EXCLUDED.items) > 0 THEN EXCLUDED.items ELSE app_orders.items END,
+        shipping_address = CASE WHEN EXCLUDED.shipping_address <> '{}'::jsonb THEN EXCLUDED.shipping_address ELSE app_orders.shipping_address END,
+        total_amount = CASE WHEN EXCLUDED.total_amount > 0 THEN EXCLUDED.total_amount ELSE app_orders.total_amount END,
+        discount_amount = CASE WHEN EXCLUDED.discount_amount > 0 THEN EXCLUDED.discount_amount ELSE app_orders.discount_amount END,
+        coupon_code = COALESCE(NULLIF(EXCLUDED.coupon_code, ''), app_orders.coupon_code),
         status = EXCLUDED.status;
     `;
     return true;
@@ -675,12 +773,12 @@ export async function getProductsFromNeon(): Promise<Product[]> {
       WHERE is_active = TRUE
       ORDER BY is_new_drop DESC, created_at DESC;
     `;
-    return rows.map((r: any) => ({
+    return rows.map((r: Record<string, unknown>) => ({
       ...r,
       images: parseJsonField<string[]>(r.images, []),
-      details: parseJsonField<any>(r.details, {}),
-      sizes: parseJsonField<any[]>(r.sizes, []),
-      colors: parseJsonField<any[]>(r.colors, []),
+      details: parseJsonField<Record<string, unknown>>(r.details, {}),
+      sizes: parseJsonField<string[]>(r.sizes, []),
+      colors: parseJsonField<Array<Record<string, unknown>>>(r.colors, []),
       price: Number(r.price),
       originalPrice: Number(r.originalPrice),
       rating: Number(r.rating),
@@ -731,9 +829,9 @@ export async function getProductBySlugFromNeon(slugOrId: string): Promise<Produc
       return {
         ...r,
         images: parseJsonField<string[]>(r.images, []),
-        details: parseJsonField<any>(r.details, {}),
-        sizes: parseJsonField<any[]>(r.sizes, []),
-        colors: parseJsonField<any[]>(r.colors, []),
+        details: parseJsonField<Record<string, unknown>>(r.details, {}),
+        sizes: parseJsonField<string[]>(r.sizes, []),
+        colors: parseJsonField<Array<Record<string, unknown>>>(r.colors, []),
         price: Number(r.price),
         originalPrice: Number(r.originalPrice),
         rating: Number(r.rating),
@@ -921,12 +1019,15 @@ export async function verifyAndConsumeOtp(
     const inputHash = crypto.createHash('sha256').update(cleanOtp).digest('hex');
 
     if (inputHash !== record.otpHash) {
-      const updatedAttempts = record.attempts + 1;
-      await sql`
+      const updatedRows = await sql`
         UPDATE app_password_resets
-        SET attempts = ${updatedAttempts}
-        WHERE id = ${record.id};
+        SET attempts = attempts + 1,
+            used = CASE WHEN attempts + 1 >= 5 THEN TRUE ELSE used END
+        WHERE id = ${record.id} AND used = FALSE AND attempts < 5
+        RETURNING attempts;
       `;
+      const updatedAttempts =
+        updatedRows && updatedRows.length > 0 ? Number(updatedRows[0].attempts) : 5;
 
       const remaining = 5 - updatedAttempts;
       return {
@@ -937,12 +1038,16 @@ export async function verifyAndConsumeOtp(
       };
     }
 
-    // Mark code as used
-    await sql`
+    // Atomically mark code as used only if attempts < 5 and unused
+    const consumed = await sql`
       UPDATE app_password_resets
       SET used = TRUE
-      WHERE id = ${record.id};
+      WHERE id = ${record.id} AND used = FALSE AND attempts < 5
+      RETURNING id;
     `;
+    if (!consumed || consumed.length === 0) {
+      return { success: false, error: 'Verification code is no longer valid. Please request a new code.' };
+    }
 
     return { success: true };
   } catch (error) {
@@ -993,16 +1098,22 @@ export async function getOrderByIdFromNeon(
   items?: unknown[];
   shippingAddress?: Record<string, unknown>;
   totalAmount?: number;
+  discountAmount?: number;
+  couponCode?: string;
   createdAt?: string;
 } | null> {
-  const local =
+  const findLocal = () =>
     localOrders.get(orderIdOrAwb) ||
     Array.from(localOrders.values()).find(
-      (o) => o.razorpayOrderId === orderIdOrAwb || o.awbCode === orderIdOrAwb
-    );
+      (o) =>
+        o.razorpayOrderId === orderIdOrAwb ||
+        o.awbCode === orderIdOrAwb ||
+        o.shiprocketOrderId === orderIdOrAwb
+    ) ||
+    null;
 
   const sql = getDb();
-  if (!sql) return local || null;
+  if (!sql) return findLocal();
 
   try {
     if (!schemaInitialized) await initDatabaseSchema();
@@ -1017,43 +1128,245 @@ export async function getOrderByIdFromNeon(
         status, 
         items, 
         shipping_address as "shippingAddress", 
-        total_amount as "totalAmount", 
+        total_amount as "totalAmount",
+        discount_amount as "discountAmount",
+        coupon_code as "couponCode",
         created_at as "createdAt"
       FROM app_orders
       WHERE id = ${orderIdOrAwb} 
          OR razorpay_order_id = ${orderIdOrAwb} 
          OR awb_code = ${orderIdOrAwb}
+         OR shiprocket_order_id = ${orderIdOrAwb}
       LIMIT 1;
     `;
     if (rows && rows.length > 0) {
-      return rows[0] as unknown as {
-        id: string;
-        userEmail?: string;
-        razorpayOrderId?: string;
-        razorpayPaymentId?: string;
-        shiprocketOrderId?: string;
-        awbCode?: string;
-        status?: string;
-        items?: unknown[];
-        shippingAddress?: Record<string, unknown>;
-        totalAmount?: number;
-        createdAt?: string;
+      const r = rows[0] as Record<string, unknown>;
+      return {
+        id: String(r.id),
+        userEmail: r.userEmail ? String(r.userEmail) : undefined,
+        razorpayOrderId: r.razorpayOrderId ? String(r.razorpayOrderId) : undefined,
+        razorpayPaymentId: r.razorpayPaymentId ? String(r.razorpayPaymentId) : undefined,
+        shiprocketOrderId: r.shiprocketOrderId ? String(r.shiprocketOrderId) : undefined,
+        awbCode: r.awbCode ? String(r.awbCode) : undefined,
+        status: r.status ? String(r.status) : undefined,
+        items: parseJsonField<unknown[]>(r.items, []),
+        shippingAddress: parseJsonField<Record<string, unknown>>(r.shippingAddress, {}),
+        totalAmount: Number(r.totalAmount || 0),
+        discountAmount: Number(r.discountAmount || 0),
+        couponCode: r.couponCode ? String(r.couponCode) : undefined,
+        createdAt: r.createdAt ? new Date(r.createdAt as string).toISOString() : undefined,
       };
     }
-    const local =
-      localOrders.get(orderIdOrAwb) ||
-      Array.from(localOrders.values()).find(
-        (o) => o.razorpayOrderId === orderIdOrAwb || o.awbCode === orderIdOrAwb
-      );
-    return local || null;
+    return findLocal();
   } catch (error) {
     console.error(`[Neon Postgres] Error reading order ${orderIdOrAwb}:`, error);
-    const local =
-      localOrders.get(orderIdOrAwb) ||
-      Array.from(localOrders.values()).find(
-        (o) => o.razorpayOrderId === orderIdOrAwb || o.awbCode === orderIdOrAwb
-      );
-    return local || null;
+    return findLocal();
+  }
+}
+
+export interface AdminOrderRecord {
+  id: string;
+  userEmail?: string;
+  razorpayOrderId?: string;
+  razorpayPaymentId?: string;
+  shiprocketOrderId?: string;
+  awbCode?: string;
+  status: string;
+  items: unknown[];
+  shippingAddress: Record<string, unknown>;
+  totalAmount: number;
+  discountAmount: number;
+  couponCode?: string;
+  deliveredAt?: string;
+  reviewEmailSent?: boolean;
+  createdAt: string;
+}
+
+/**
+ * Fetches paginated orders and summary KPIs for /admin/orders (ORD-01).
+ */
+export async function getAllOrdersFromNeon(options?: {
+  page?: number;
+  limit?: number;
+  status?: string;
+  search?: string;
+}): Promise<{
+  orders: AdminOrderRecord[];
+  total: number;
+  metrics: {
+    totalOrders: number;
+    paidOrders: number;
+    pendingOrders: number;
+    totalRevenue: number;
+  };
+}> {
+  const page = Math.max(1, options?.page || 1);
+  const limit = Math.min(100, Math.max(1, options?.limit || 25));
+  const offset = (page - 1) * limit;
+  const statusFilter = options?.status && options.status !== 'ALL' ? options.status : null;
+  const searchRaw = options?.search?.trim() || '';
+  const searchPattern = searchRaw ? `%${searchRaw.toLowerCase()}%` : null;
+
+  const sql = getDb();
+  if (!sql) {
+    const all = Array.from(localOrders.values()).sort(
+      (a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime()
+    );
+    const filtered = all.filter((o) => {
+      if (statusFilter && o.status !== statusFilter) return false;
+      if (searchRaw) {
+        const q = searchRaw.toLowerCase();
+        const hit =
+          o.id.toLowerCase().includes(q) ||
+          (o.userEmail || '').toLowerCase().includes(q) ||
+          (o.awbCode || '').toLowerCase().includes(q) ||
+          (o.shiprocketOrderId || '').toLowerCase().includes(q);
+        if (!hit) return false;
+      }
+      return true;
+    });
+    return {
+      orders: filtered.slice(offset, offset + limit),
+      total: filtered.length,
+      metrics: {
+        totalOrders: all.length,
+        paidOrders: all.filter((o) => ['PAID', 'CONFIRMED', 'DELIVERED', 'IN_TRANSIT'].includes(o.status)).length,
+        pendingOrders: all.filter((o) => o.status === 'PENDING').length,
+        totalRevenue: all.reduce((s, o) => s + Number(o.totalAmount || 0), 0),
+      },
+    };
+  }
+
+  try {
+    if (!schemaInitialized) await initDatabaseSchema();
+
+    const rows = (await sql`
+      SELECT
+        id,
+        user_email as "userEmail",
+        razorpay_order_id as "razorpayOrderId",
+        razorpay_payment_id as "razorpayPaymentId",
+        shiprocket_order_id as "shiprocketOrderId",
+        awb_code as "awbCode",
+        status,
+        items,
+        shipping_address as "shippingAddress",
+        total_amount as "totalAmount",
+        discount_amount as "discountAmount",
+        coupon_code as "couponCode",
+        created_at as "createdAt"
+      FROM app_orders
+      WHERE TRUE
+        ${statusFilter ? sql`AND status = ${statusFilter}` : sql``}
+        ${searchPattern ? sql`AND (
+          LOWER(id) LIKE ${searchPattern} OR
+          LOWER(COALESCE(user_email, '')) LIKE ${searchPattern} OR
+          LOWER(COALESCE(awb_code, '')) LIKE ${searchPattern} OR
+          LOWER(COALESCE(shiprocket_order_id, '')) LIKE ${searchPattern} OR
+          LOWER(COALESCE(razorpay_order_id, '')) LIKE ${searchPattern}
+        )` : sql``}
+      ORDER BY created_at DESC
+      LIMIT ${limit} OFFSET ${offset};
+    `) as Record<string, unknown>[];
+
+    const countRows = await sql`
+      SELECT COUNT(*)::int as count
+      FROM app_orders
+      WHERE TRUE
+        ${statusFilter ? sql`AND status = ${statusFilter}` : sql``}
+        ${searchPattern ? sql`AND (
+          LOWER(id) LIKE ${searchPattern} OR
+          LOWER(COALESCE(user_email, '')) LIKE ${searchPattern} OR
+          LOWER(COALESCE(awb_code, '')) LIKE ${searchPattern} OR
+          LOWER(COALESCE(shiprocket_order_id, '')) LIKE ${searchPattern} OR
+          LOWER(COALESCE(razorpay_order_id, '')) LIKE ${searchPattern}
+        )` : sql``};
+    `;
+
+    const metricsRows = await sql`
+      SELECT
+        COUNT(*)::int as "totalOrders",
+        COUNT(CASE WHEN status IN ('PAID', 'CONFIRMED', 'DELIVERED', 'IN_TRANSIT', 'OUT_FOR_DELIVERY') THEN 1 END)::int as "paidOrders",
+        COUNT(CASE WHEN status = 'PENDING' THEN 1 END)::int as "pendingOrders",
+        COALESCE(SUM(CASE WHEN status NOT IN ('CANCELLED', 'REFUNDED') THEN total_amount ELSE 0 END), 0)::float as "totalRevenue"
+      FROM app_orders;
+    `;
+
+    const m = metricsRows?.[0] || {};
+    return {
+      orders: (rows || []).map((r) => ({
+        id: String(r.id),
+        userEmail: r.userEmail ? String(r.userEmail) : undefined,
+        razorpayOrderId: r.razorpayOrderId ? String(r.razorpayOrderId) : undefined,
+        razorpayPaymentId: r.razorpayPaymentId ? String(r.razorpayPaymentId) : undefined,
+        shiprocketOrderId: r.shiprocketOrderId ? String(r.shiprocketOrderId) : undefined,
+        awbCode: r.awbCode ? String(r.awbCode) : undefined,
+        status: String(r.status || 'PENDING'),
+        items: parseJsonField<unknown[]>(r.items, []),
+        shippingAddress: parseJsonField<Record<string, unknown>>(r.shippingAddress, {}),
+        totalAmount: Number(r.totalAmount || 0),
+        discountAmount: Number(r.discountAmount || 0),
+        couponCode: r.couponCode ? String(r.couponCode) : undefined,
+        createdAt: r.createdAt ? new Date(r.createdAt as string).toISOString() : new Date().toISOString(),
+      })),
+      total: Number(countRows?.[0]?.count || 0),
+      metrics: {
+        totalOrders: Number(m.totalOrders || 0),
+        paidOrders: Number(m.paidOrders || 0),
+        pendingOrders: Number(m.pendingOrders || 0),
+        totalRevenue: Number(m.totalRevenue || 0),
+      },
+    };
+  } catch (error) {
+    console.error('[Neon Postgres] Error querying all orders:', error);
+    return {
+      orders: [],
+      total: 0,
+      metrics: { totalOrders: 0, paidOrders: 0, pendingOrders: 0, totalRevenue: 0 },
+    };
+  }
+}
+
+/**
+ * Updates an order's logistics status (used by Shiprocket webhook for IN_TRANSIT, OUT_FOR_DELIVERY, RTO, CANCELLED).
+ */
+export async function updateOrderStatusInNeon(
+  orderIdOrAwb: string,
+  status: string,
+  awbCode?: string
+): Promise<boolean> {
+  const local =
+    localOrders.get(orderIdOrAwb) ||
+    Array.from(localOrders.values()).find(
+      (o) =>
+        o.razorpayOrderId === orderIdOrAwb ||
+        o.awbCode === orderIdOrAwb ||
+        o.shiprocketOrderId === orderIdOrAwb
+    );
+  if (local) {
+    local.status = status;
+    if (awbCode) local.awbCode = awbCode;
+  }
+
+  const sql = getDb();
+  if (!sql) return process.env.NODE_ENV !== 'production';
+
+  try {
+    if (!schemaInitialized) await initDatabaseSchema();
+    await sql`
+      UPDATE app_orders
+      SET
+        status = ${status},
+        awb_code = COALESCE(NULLIF(${awbCode || ''}, ''), awb_code)
+      WHERE id = ${orderIdOrAwb}
+         OR awb_code = ${orderIdOrAwb}
+         OR razorpay_order_id = ${orderIdOrAwb}
+         OR shiprocket_order_id = ${orderIdOrAwb};
+    `;
+    return true;
+  } catch (error) {
+    console.error(`[Neon Postgres] Error updating order status for ${orderIdOrAwb}:`, error);
+    return false;
   }
 }
 
@@ -1109,53 +1422,54 @@ export async function createTicketInNeon(ticket: Ticket): Promise<boolean> {
   try {
     if (!schemaInitialized) await initDatabaseSchema();
 
-    await sql`
-      INSERT INTO app_tickets (
-        id, ticket_number, customer_name, customer_email, customer_phone,
-        order_id, category, priority, status, subject, initial_message,
-        attachments, telemetry, exchange_details, payment_details,
-        shiprocket_awb, resolution_notes, created_at, updated_at
-      ) VALUES (
-        ${ticket.id},
-        ${ticket.ticketNumber},
-        ${ticket.customerName},
-        ${ticket.customerEmail.toLowerCase().trim()},
-        ${ticket.customerPhone || null},
-        ${ticket.orderId || null},
-        ${ticket.category},
-        ${ticket.priority || 'MEDIUM'},
-        ${ticket.status || 'OPEN'},
-        ${ticket.subject},
-        ${ticket.initialMessage},
-        ${JSON.stringify(ticket.attachments || [])}::jsonb,
-        ${JSON.stringify(ticket.telemetry || {})}::jsonb,
-        ${JSON.stringify(ticket.exchangeDetails || {})}::jsonb,
-        ${JSON.stringify(ticket.paymentDetails || {})}::jsonb,
-        ${ticket.shiprocketAwb || null},
-        ${ticket.resolutionNotes || null},
-        CURRENT_TIMESTAMP,
-        CURRENT_TIMESTAMP
-      );
-    `;
-
-    // Also persist initial customer message in thread
     const msgId = `msg_${Date.now().toString(36)}_${Math.random().toString(36).substring(2, 6)}`;
-    await sql`
-      INSERT INTO app_ticket_messages (
-        id, ticket_id, sender_type, sender_name, sender_email,
-        message, attachments, is_internal, created_at
-      ) VALUES (
-        ${msgId},
-        ${ticket.id},
-        'CUSTOMER',
-        ${ticket.customerName},
-        ${ticket.customerEmail.toLowerCase().trim()},
-        ${ticket.initialMessage},
-        ${JSON.stringify(ticket.attachments || [])}::jsonb,
-        FALSE,
-        CURRENT_TIMESTAMP
-      );
-    `;
+    await sql.begin(async (tx) => {
+      await tx`
+        INSERT INTO app_tickets (
+          id, ticket_number, customer_name, customer_email, customer_phone,
+          order_id, category, priority, status, subject, initial_message,
+          attachments, telemetry, exchange_details, payment_details,
+          shiprocket_awb, resolution_notes, created_at, updated_at
+        ) VALUES (
+          ${ticket.id},
+          ${ticket.ticketNumber},
+          ${ticket.customerName},
+          ${ticket.customerEmail.toLowerCase().trim()},
+          ${ticket.customerPhone || null},
+          ${ticket.orderId || null},
+          ${ticket.category},
+          ${ticket.priority || 'MEDIUM'},
+          ${ticket.status || 'OPEN'},
+          ${ticket.subject},
+          ${ticket.initialMessage},
+          ${JSON.stringify(ticket.attachments || [])}::jsonb,
+          ${JSON.stringify(ticket.telemetry || {})}::jsonb,
+          ${JSON.stringify(ticket.exchangeDetails || {})}::jsonb,
+          ${JSON.stringify(ticket.paymentDetails || {})}::jsonb,
+          ${ticket.shiprocketAwb || null},
+          ${ticket.resolutionNotes || null},
+          CURRENT_TIMESTAMP,
+          CURRENT_TIMESTAMP
+        );
+      `;
+
+      await tx`
+        INSERT INTO app_ticket_messages (
+          id, ticket_id, sender_type, sender_name, sender_email,
+          message, attachments, is_internal, created_at
+        ) VALUES (
+          ${msgId},
+          ${ticket.id},
+          'CUSTOMER',
+          ${ticket.customerName},
+          ${ticket.customerEmail.toLowerCase().trim()},
+          ${ticket.initialMessage},
+          ${JSON.stringify(ticket.attachments || [])}::jsonb,
+          FALSE,
+          CURRENT_TIMESTAMP
+        );
+      `;
+    });
 
     return true;
   } catch (error) {
@@ -1206,7 +1520,7 @@ export async function getTicketsForUserFromNeon(email: string): Promise<Ticket[]
       ORDER BY created_at DESC;
     `;
 
-    return (rows || []).map((r: any) => mapTicketRow(r as Record<string, unknown>));
+    return (rows || []).map((r: Record<string, unknown>) => mapTicketRow(r));
   } catch (error) {
     console.error(`[Neon Postgres] Error reading tickets for ${email}:`, error);
     return [];
@@ -1270,7 +1584,29 @@ export async function getAdminTicketsFromNeon(options?: {
       `) as Record<string, unknown>[];
     }
 
-    const countRows = await sql`SELECT COUNT(*)::int as count FROM app_tickets;`;
+    const countRows = search
+      ? await sql`
+          SELECT COUNT(*)::int as count
+          FROM app_tickets
+          WHERE (
+            LOWER(ticket_number) LIKE ${search} OR
+            LOWER(customer_name) LIKE ${search} OR
+            LOWER(customer_email) LIKE ${search} OR
+            LOWER(COALESCE(order_id, '')) LIKE ${search} OR
+            LOWER(COALESCE(shiprocket_awb, '')) LIKE ${search}
+          )
+          ${options?.status && options.status !== 'ALL' ? sql`AND status = ${options.status}` : sql``}
+          ${options?.category && options.category !== 'ALL' ? sql`AND category = ${options.category}` : sql``}
+          ${options?.priority && options.priority !== 'ALL' ? sql`AND priority = ${options.priority}` : sql``};
+        `
+      : await sql`
+          SELECT COUNT(*)::int as count
+          FROM app_tickets
+          WHERE TRUE
+          ${options?.status && options.status !== 'ALL' ? sql`AND status = ${options.status}` : sql``}
+          ${options?.category && options.category !== 'ALL' ? sql`AND category = ${options.category}` : sql``}
+          ${options?.priority && options.priority !== 'ALL' ? sql`AND priority = ${options.priority}` : sql``};
+        `;
     const total = countRows && countRows.length > 0 ? Number(countRows[0].count) : rows.length;
 
     return {
@@ -1336,29 +1672,30 @@ export async function addTicketMessageInNeon(msg: TicketMessage): Promise<boolea
   try {
     if (!schemaInitialized) await initDatabaseSchema();
 
-    await sql`
-      INSERT INTO app_ticket_messages (
-        id, ticket_id, sender_type, sender_name, sender_email,
-        message, attachments, is_internal, created_at
-      ) VALUES (
-        ${msg.id},
-        ${msg.ticketId},
-        ${msg.senderType},
-        ${msg.senderName},
-        ${msg.senderEmail || null},
-        ${msg.message},
-        ${JSON.stringify(msg.attachments || [])}::jsonb,
-        ${Boolean(msg.isInternal)},
-        CURRENT_TIMESTAMP
-      );
-    `;
+    await sql.begin(async (tx) => {
+      await tx`
+        INSERT INTO app_ticket_messages (
+          id, ticket_id, sender_type, sender_name, sender_email,
+          message, attachments, is_internal, created_at
+        ) VALUES (
+          ${msg.id},
+          ${msg.ticketId},
+          ${msg.senderType},
+          ${msg.senderName},
+          ${msg.senderEmail || null},
+          ${msg.message},
+          ${JSON.stringify(msg.attachments || [])}::jsonb,
+          ${Boolean(msg.isInternal)},
+          CURRENT_TIMESTAMP
+        );
+      `;
 
-    // Also update ticket updated_at
-    await sql`
-      UPDATE app_tickets
-      SET updated_at = CURRENT_TIMESTAMP
-      WHERE id = ${msg.ticketId};
-    `;
+      await tx`
+        UPDATE app_tickets
+        SET updated_at = CURRENT_TIMESTAMP
+        WHERE id = ${msg.ticketId};
+      `;
+    });
 
     return true;
   } catch (error) {
@@ -1492,7 +1829,7 @@ export async function getUserOrdersFromNeon(email: string): Promise<Array<{
       ORDER BY created_at DESC;
     `;
 
-    return (rows || []).map((r: any) => ({
+    return (rows || []).map((r: Record<string, unknown>) => ({
       id: String(r.id),
       userEmail: String(r.userEmail || ''),
       razorpayOrderId: r.razorpayOrderId ? String(r.razorpayOrderId) : undefined,
@@ -1621,12 +1958,12 @@ export async function getOrdersPendingReviewNudge(): Promise<
     `) as Record<string, unknown>[];
 
     return (rows || []).map((r) => {
-      const addr = (r.shippingAddress && typeof r.shippingAddress === 'object') ? (r.shippingAddress as Record<string, string>) : {};
+      const addr = parseJsonField<Record<string, string>>(r.shippingAddress, {});
       return {
         id: String(r.id),
         userEmail: String(r.userEmail),
         customerName: addr.customerName || addr.name || undefined,
-        items: Array.isArray(r.items) ? (r.items as Array<{ id?: string; title?: string; name?: string; image?: string; slug?: string }>) : [],
+        items: parseJsonField<Array<{ id?: string; title?: string; name?: string; image?: string; slug?: string }>>(r.items, []),
         deliveredAt: r.deliveredAt ? new Date(r.deliveredAt as string).toISOString() : new Date().toISOString(),
       };
     });
@@ -1673,8 +2010,16 @@ export async function upsertAbandonedCheckout(checkout: {
   items: unknown[];
   totalAmount: number;
 }): Promise<string> {
-  const id = checkout.id || `cart_${Date.now()}_${Math.random().toString(36).substring(2, 7)}`;
   const normalizedEmail = checkout.email.toLowerCase().trim();
+  const existingLocal = checkout.id
+    ? localAbandonedCarts.get(checkout.id)
+    : Array.from(localAbandonedCarts.values()).find(
+        (c) => c.email === normalizedEmail && !c.recovered
+      );
+  const id =
+    checkout.id ||
+    existingLocal?.id ||
+    `cart_${Date.now()}_${Math.random().toString(36).substring(2, 7)}`;
 
   // In-memory resilient cache
   localAbandonedCarts.set(id, {
@@ -1684,9 +2029,9 @@ export async function upsertAbandonedCheckout(checkout: {
     phone: checkout.phone,
     items: checkout.items || [],
     totalAmount: checkout.totalAmount || 0,
-    recoveryEmailSent: false,
+    recoveryEmailSent: existingLocal?.recoveryEmailSent || false,
     recovered: false,
-    createdAt: new Date().toISOString(),
+    createdAt: existingLocal?.createdAt || new Date().toISOString(),
   });
 
   const sql = getDb();
@@ -1694,6 +2039,31 @@ export async function upsertAbandonedCheckout(checkout: {
 
   try {
     if (!schemaInitialized) await initDatabaseSchema();
+
+    // Reuse active unrecovered cart for the same email to avoid duplicate rows on keystrokes
+    if (!checkout.id) {
+      const existingRows = await sql`
+        SELECT id FROM app_abandoned_checkouts
+        WHERE LOWER(email) = ${normalizedEmail} AND recovered = FALSE
+        ORDER BY updated_at DESC
+        LIMIT 1;
+      `;
+      if (existingRows && existingRows.length > 0) {
+        const existingId = String(existingRows[0].id);
+        await sql`
+          UPDATE app_abandoned_checkouts
+          SET
+            customer_name = COALESCE(${checkout.customerName || null}, customer_name),
+            phone = COALESCE(${checkout.phone || null}, phone),
+            items = ${JSON.stringify(checkout.items || [])}::jsonb,
+            total_amount = ${checkout.totalAmount || 0},
+            updated_at = CURRENT_TIMESTAMP
+          WHERE id = ${existingId};
+        `;
+        return existingId;
+      }
+    }
+
     await sql`
       INSERT INTO app_abandoned_checkouts (
         id, email, customer_name, phone, items, total_amount, recovery_email_sent, recovered, created_at, updated_at
@@ -1790,12 +2160,12 @@ export async function getPendingAbandonedCarts(): Promise<
       LIMIT 50;
     `) as Record<string, unknown>[];
 
-    return (rows || []).map((r: any) => ({
+    return (rows || []).map((r: Record<string, unknown>) => ({
       id: String(r.id),
       email: String(r.email),
       customerName: r.customerName ? String(r.customerName) : undefined,
       phone: r.phone ? String(r.phone) : undefined,
-      items: Array.isArray(r.items) ? (r.items as Array<{ id?: string; title: string; price: number; quantity?: number; size?: string; color?: string; image?: string }>) : [],
+      items: parseJsonField<Array<{ id?: string; title: string; price: number; quantity?: number; size?: string; color?: string; image?: string }>>(r.items, []),
       totalAmount: Number(r.totalAmount || 0),
       createdAt: r.createdAt ? new Date(r.createdAt as string).toISOString() : new Date().toISOString(),
     }));
@@ -1879,7 +2249,7 @@ export async function getAbandonedCartById(id: string): Promise<{
         email: String(r.email),
         customerName: r.customerName ? String(r.customerName) : undefined,
         phone: r.phone ? String(r.phone) : undefined,
-        items: Array.isArray(r.items) ? r.items : [],
+        items: parseJsonField<unknown[]>(r.items, []),
         totalAmount: Number(r.totalAmount || 0),
       };
     }
@@ -1905,5 +2275,361 @@ export async function getAbandonedCartById(id: string): Promise<{
           totalAmount: local.totalAmount,
         }
       : null;
+  }
+}
+
+
+// ─── COUPONS, NEWSLETTER & USER PREFERENCES HELPERS ──────────────────────────
+
+export interface CouponRecord {
+  id: string;
+  code: string;
+  discountType: 'PERCENT' | 'FLAT';
+  discountValue: number;
+  minOrderAmount: number;
+  maxDiscountAmount?: number | null;
+  usageLimit?: number | null;
+  usedCount: number;
+  expiresAt?: string | null;
+  isActive: boolean;
+  description?: string;
+  createdAt: string;
+}
+
+const localCoupons = new Map<string, CouponRecord>([
+  [
+    'WELCOME10',
+    {
+      id: 'cpn_welcome10',
+      code: 'WELCOME10',
+      discountType: 'PERCENT',
+      discountValue: 10,
+      minOrderAmount: 0,
+      maxDiscountAmount: null,
+      usageLimit: null,
+      usedCount: 0,
+      expiresAt: null,
+      isActive: true,
+      description: '10% off your first Syndicate drop',
+      createdAt: new Date().toISOString(),
+    },
+  ],
+  [
+    'DIWALI10',
+    {
+      id: 'cpn_diwali10',
+      code: 'DIWALI10',
+      discountType: 'PERCENT',
+      discountValue: 10,
+      minOrderAmount: 0,
+      maxDiscountAmount: null,
+      usageLimit: null,
+      usedCount: 0,
+      expiresAt: null,
+      isActive: true,
+      description: '10% festive drop discount',
+      createdAt: new Date().toISOString(),
+    },
+  ],
+  [
+    'CULT15',
+    {
+      id: 'cpn_cult15',
+      code: 'CULT15',
+      discountType: 'PERCENT',
+      discountValue: 15,
+      minOrderAmount: 1999,
+      maxDiscountAmount: null,
+      usageLimit: null,
+      usedCount: 0,
+      expiresAt: null,
+      isActive: true,
+      description: '15% off orders above ₹1,999',
+      createdAt: new Date().toISOString(),
+    },
+  ],
+]);
+
+function mapCouponRow(r: Record<string, unknown>): CouponRecord {
+  return {
+    id: String(r.id),
+    code: String(r.code).toUpperCase(),
+    discountType: String(r.discount_type || 'PERCENT').toUpperCase() === 'FLAT' ? 'FLAT' : 'PERCENT',
+    discountValue: Number(r.discount_value || 0),
+    minOrderAmount: Number(r.min_order_amount || 0),
+    maxDiscountAmount: r.max_discount_amount != null ? Number(r.max_discount_amount) : null,
+    usageLimit: r.usage_limit != null ? Number(r.usage_limit) : null,
+    usedCount: Number(r.used_count || 0),
+    expiresAt: r.expires_at ? new Date(r.expires_at as string).toISOString() : null,
+    isActive: Boolean(r.is_active),
+    description: r.description ? String(r.description) : undefined,
+    createdAt: r.created_at ? new Date(r.created_at as string).toISOString() : new Date().toISOString(),
+  };
+}
+
+export async function getCouponsFromNeon(): Promise<CouponRecord[]> {
+  const sql = getDb();
+  if (!sql) return Array.from(localCoupons.values());
+
+  try {
+    if (!schemaInitialized) await initDatabaseSchema();
+    const rows = (await sql`
+      SELECT * FROM app_coupons ORDER BY created_at DESC;
+    `) as Record<string, unknown>[];
+    return (rows || []).map(mapCouponRow);
+  } catch (error) {
+    console.error('[Neon Postgres] Error listing coupons:', error);
+    return Array.from(localCoupons.values());
+  }
+}
+
+export async function upsertCouponInNeon(coupon: {
+  id?: string;
+  code: string;
+  discountType: 'PERCENT' | 'FLAT';
+  discountValue: number;
+  minOrderAmount?: number;
+  maxDiscountAmount?: number | null;
+  usageLimit?: number | null;
+  expiresAt?: string | null;
+  isActive?: boolean;
+  description?: string;
+}): Promise<CouponRecord | null> {
+  const normalizedCode = coupon.code.trim().toUpperCase();
+  const id = coupon.id || localCoupons.get(normalizedCode)?.id || `cpn_${Date.now().toString(36)}`;
+  const record: CouponRecord = {
+    id,
+    code: normalizedCode,
+    discountType: coupon.discountType === 'FLAT' ? 'FLAT' : 'PERCENT',
+    discountValue: Number(coupon.discountValue || 0),
+    minOrderAmount: Number(coupon.minOrderAmount || 0),
+    maxDiscountAmount: coupon.maxDiscountAmount ?? null,
+    usageLimit: coupon.usageLimit ?? null,
+    usedCount: localCoupons.get(normalizedCode)?.usedCount || 0,
+    expiresAt: coupon.expiresAt || null,
+    isActive: coupon.isActive !== undefined ? coupon.isActive : true,
+    description: coupon.description,
+    createdAt: localCoupons.get(normalizedCode)?.createdAt || new Date().toISOString(),
+  };
+  localCoupons.set(normalizedCode, record);
+
+  const sql = getDb();
+  if (!sql) return process.env.NODE_ENV !== 'production' ? record : null;
+
+  try {
+    if (!schemaInitialized) await initDatabaseSchema();
+    const rows = (await sql`
+      INSERT INTO app_coupons (
+        id, code, discount_type, discount_value, min_order_amount,
+        max_discount_amount, usage_limit, expires_at, is_active, description, created_at
+      ) VALUES (
+        ${id},
+        ${normalizedCode},
+        ${record.discountType},
+        ${record.discountValue},
+        ${record.minOrderAmount},
+        ${record.maxDiscountAmount ?? null},
+        ${record.usageLimit ?? null},
+        ${record.expiresAt ? new Date(record.expiresAt).toISOString() : null},
+        ${record.isActive},
+        ${record.description || null},
+        CURRENT_TIMESTAMP
+      )
+      ON CONFLICT (code) DO UPDATE SET
+        discount_type = EXCLUDED.discount_type,
+        discount_value = EXCLUDED.discount_value,
+        min_order_amount = EXCLUDED.min_order_amount,
+        max_discount_amount = EXCLUDED.max_discount_amount,
+        usage_limit = EXCLUDED.usage_limit,
+        expires_at = EXCLUDED.expires_at,
+        is_active = EXCLUDED.is_active,
+        description = EXCLUDED.description
+      RETURNING *;
+    `) as Record<string, unknown>[];
+    return rows && rows.length > 0 ? mapCouponRow(rows[0]) : record;
+  } catch (error) {
+    console.error('[Neon Postgres] Error upserting coupon:', error);
+    return null;
+  }
+}
+
+export async function deleteCouponFromNeon(codeOrId: string): Promise<boolean> {
+  const upper = codeOrId.trim().toUpperCase();
+  localCoupons.delete(upper);
+  for (const [k, v] of localCoupons.entries()) {
+    if (v.id === codeOrId) localCoupons.delete(k);
+  }
+
+  const sql = getDb();
+  if (!sql) return process.env.NODE_ENV !== 'production';
+
+  try {
+    if (!schemaInitialized) await initDatabaseSchema();
+    await sql`
+      DELETE FROM app_coupons WHERE id = ${codeOrId} OR UPPER(code) = ${upper};
+    `;
+    return true;
+  } catch (error) {
+    console.error('[Neon Postgres] Error deleting coupon:', error);
+    return false;
+  }
+}
+
+export async function validateCouponInNeon(
+  rawCode: string,
+  subtotal: number
+): Promise<{
+  valid: boolean;
+  code?: string;
+  discountType?: 'PERCENT' | 'FLAT';
+  discountValue?: number;
+  discountAmount?: number;
+  description?: string;
+  error?: string;
+}> {
+  const code = rawCode.trim().toUpperCase();
+  if (!code) return { valid: false, error: 'Coupon code is required.' };
+
+  let coupon: CouponRecord | null = null;
+  const sql = getDb();
+
+  if (!sql) {
+    coupon = localCoupons.get(code) || null;
+  } else {
+    try {
+      if (!schemaInitialized) await initDatabaseSchema();
+      const rows = (await sql`
+        SELECT * FROM app_coupons WHERE UPPER(code) = ${code} LIMIT 1;
+      `) as Record<string, unknown>[];
+      if (rows && rows.length > 0) {
+        coupon = mapCouponRow(rows[0]);
+      }
+    } catch (error) {
+      console.error('[Neon Postgres] Error validating coupon:', error);
+      coupon = localCoupons.get(code) || null;
+    }
+  }
+
+  if (!coupon) {
+    return { valid: false, error: 'Invalid or unrecognized promo code.' };
+  }
+  if (!coupon.isActive) {
+    return { valid: false, error: 'This promo code is currently inactive.' };
+  }
+  if (coupon.expiresAt && new Date(coupon.expiresAt).getTime() < Date.now()) {
+    return { valid: false, error: 'This promo code has expired.' };
+  }
+  if (coupon.usageLimit != null && coupon.usedCount >= coupon.usageLimit) {
+    return { valid: false, error: 'This promo code has reached its redemption limit.' };
+  }
+  if (subtotal < coupon.minOrderAmount) {
+    return {
+      valid: false,
+      error: `Minimum order value of ₹${coupon.minOrderAmount.toLocaleString('en-IN')} required for ${coupon.code}.`,
+    };
+  }
+
+  let discountAmount =
+    coupon.discountType === 'PERCENT'
+      ? Math.round((subtotal * coupon.discountValue) / 100)
+      : Math.round(coupon.discountValue);
+
+  if (coupon.maxDiscountAmount != null && discountAmount > coupon.maxDiscountAmount) {
+    discountAmount = Math.round(coupon.maxDiscountAmount);
+  }
+  if (discountAmount > subtotal) {
+    discountAmount = Math.max(0, Math.round(subtotal));
+  }
+
+  return {
+    valid: true,
+    code: coupon.code,
+    discountType: coupon.discountType,
+    discountValue: coupon.discountValue,
+    discountAmount,
+    description: coupon.description,
+  };
+}
+
+export async function incrementCouponUsageInNeon(rawCode: string): Promise<void> {
+  const code = rawCode.trim().toUpperCase();
+  if (!code) return;
+  const local = localCoupons.get(code);
+  if (local) local.usedCount += 1;
+
+  const sql = getDb();
+  if (!sql) return;
+
+  try {
+    if (!schemaInitialized) await initDatabaseSchema();
+    await sql`
+      UPDATE app_coupons
+      SET used_count = used_count + 1
+      WHERE UPPER(code) = ${code};
+    `;
+  } catch (error) {
+    console.error(`[Neon Postgres] Error incrementing coupon usage for ${code}:`, error);
+  }
+}
+
+export async function saveNewsletterSubscriber(email: string): Promise<boolean> {
+  const normalized = email.toLowerCase().trim();
+  const id = `sub_${Date.now().toString(36)}_${Math.random().toString(36).substring(2, 6)}`;
+  const sql = getDb();
+  if (!sql) return process.env.NODE_ENV !== 'production';
+
+  try {
+    if (!schemaInitialized) await initDatabaseSchema();
+    await sql`
+      INSERT INTO app_newsletter_subscribers (id, email, created_at)
+      VALUES (${id}, ${normalized}, CURRENT_TIMESTAMP)
+      ON CONFLICT (email) DO NOTHING;
+    `;
+    return true;
+  } catch (error) {
+    console.error('[Neon Postgres] Error saving newsletter subscriber:', error);
+    return false;
+  }
+}
+
+export async function getUserNotificationPrefs(
+  email: string
+): Promise<{ orderUpdates: boolean; newDrops: boolean; promotions: boolean }> {
+  const defaults = { orderUpdates: true, newDrops: true, promotions: false };
+  const sql = getDb();
+  if (!sql) return defaults;
+
+  try {
+    if (!schemaInitialized) await initDatabaseSchema();
+    const rows = await sql`
+      SELECT notification_prefs FROM app_users WHERE LOWER(email) = ${email.toLowerCase().trim()} LIMIT 1;
+    `;
+    if (rows && rows.length > 0 && rows[0].notification_prefs) {
+      return { ...defaults, ...parseJsonField(rows[0].notification_prefs, defaults) };
+    }
+    return defaults;
+  } catch {
+    return defaults;
+  }
+}
+
+export async function updateUserNotificationPrefs(
+  email: string,
+  prefs: { orderUpdates?: boolean; newDrops?: boolean; promotions?: boolean }
+): Promise<boolean> {
+  const sql = getDb();
+  if (!sql) return process.env.NODE_ENV !== 'production';
+
+  try {
+    if (!schemaInitialized) await initDatabaseSchema();
+    await sql`
+      UPDATE app_users
+      SET notification_prefs = ${JSON.stringify(prefs)}::jsonb
+      WHERE LOWER(email) = ${email.toLowerCase().trim()};
+    `;
+    return true;
+  } catch (error) {
+    console.error('[Neon Postgres] Error updating notification prefs:', error);
+    return false;
   }
 }

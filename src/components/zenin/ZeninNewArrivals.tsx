@@ -86,17 +86,18 @@ export const ZeninNewArrivals: React.FC<ZeninNewArrivalsProps> = ({ initialProdu
   const handleQuickAdd = (p: ZeninProduct, e: React.MouseEvent) => {
     e.preventDefault();
     e.stopPropagation();
+    const rawP = p as unknown as { anime?: string; sizes?: string[]; colors?: Array<{ name: string }> };
     addItem(
       {
         productId: p.id,
         slug: p.slug,
         title: p.title,
-        anime: 'Tokyo Editorial',
+        anime: rawP.anime || 'Tokyo Editorial',
         price: p.price,
         originalPrice: p.originalPrice,
         image: p.images[0] || '/images/placeholder-product.svg',
-        size: 'L',
-        color: 'Onyx Black',
+        size: ((rawP.sizes && rawP.sizes[0]) || 'L') as 'S' | 'M' | 'L' | 'XL' | 'XXL',
+        color: (rawP.colors && rawP.colors[0]?.name) || 'Onyx Black',
         quantity: 1,
       },
       true
@@ -153,16 +154,15 @@ const ProductCard: React.FC<{
       onMouseEnter={() => setIsHovered(true)}
       onMouseLeave={() => setIsHovered(false)}
     >
-      <Link href={`/products/${product.slug}`} className="block">
-        {/* Image Container with Dual Image Swap */}
-        <div className="relative w-full aspect-[3/4] overflow-hidden rounded-md bg-[#F4F4F4] mb-3">
+      <div className="relative w-full aspect-[3/4] overflow-hidden rounded-md bg-[#F4F4F4] mb-3">
+        <Link href={`/products/${product.slug}`} className="block w-full h-full">
           {/* Main Primary Image */}
           <Image
             src={primaryImage}
             alt={product.title}
             fill
             sizes="(max-width: 640px) 50vw, (max-width: 1024px) 33vw, 25vw"
-            unoptimized={!primaryImage.startsWith('/images/')}
+            unoptimized={primaryImage.startsWith('data:') || primaryImage.startsWith('/uploads/')}
             className={`object-cover object-center transition-all duration-500 ease-out ${
               isHovered && hasSecondary ? 'opacity-0 scale-105' : 'opacity-100 scale-100'
             }`}
@@ -175,7 +175,7 @@ const ProductCard: React.FC<{
               alt={`${product.title} alternate view`}
               fill
               sizes="(max-width: 640px) 50vw, (max-width: 1024px) 33vw, 25vw"
-              unoptimized={!secondaryImage.startsWith('/images/')}
+              unoptimized={secondaryImage.startsWith('data:') || secondaryImage.startsWith('/uploads/')}
               className={`object-cover object-center transition-all duration-500 ease-out absolute inset-0 ${
                 isHovered ? 'opacity-100 scale-100' : 'opacity-0 scale-95'
               }`}
@@ -188,16 +188,19 @@ const ProductCard: React.FC<{
               {product.badge}
             </span>
           </div>
+        </Link>
 
-          {/* Quick Add overlay button (Always accessible on mobile, hover-revealed on desktop) */}
-          <button
-            onClick={(e) => onQuickAdd(product, e)}
-            className="absolute bottom-2 right-2 z-10 px-2.5 py-1 bg-black/90 hover:bg-black text-white text-[9px] sm:text-[10px] font-mono uppercase tracking-wider rounded opacity-100 sm:opacity-0 sm:group-hover:opacity-100 transition-all duration-200 shadow-md active:scale-95"
-          >
-            + Quick Add
-          </button>
-        </div>
+        {/* Quick Add overlay button (sibling to Link, never nested) */}
+        <button
+          type="button"
+          onClick={(e) => onQuickAdd(product, e)}
+          className="absolute bottom-2 right-2 z-10 px-2.5 py-1 bg-black/90 hover:bg-black text-white text-[9px] sm:text-[10px] font-mono uppercase tracking-wider rounded opacity-100 sm:opacity-0 sm:group-hover:opacity-100 transition-all duration-200 shadow-md active:scale-95 cursor-pointer"
+        >
+          + Quick Add
+        </button>
+      </div>
 
+      <Link href={`/products/${product.slug}`} className="block">
         {/* Product Info */}
         <div className="space-y-1">
           <h3 className="text-[11px] sm:text-xs font-mono font-bold text-[#111111] uppercase tracking-wider line-clamp-1 group-hover:text-[#FF4D00] transition-colors">

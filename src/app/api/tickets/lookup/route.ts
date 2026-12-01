@@ -4,7 +4,7 @@ import { getOrderByIdFromNeon } from '@/lib/db/neon';
 import { verifyJwt } from '@/lib/auth/jwt';
 
 // Helper to sanitize and mask customer PII for public lookups
-function sanitizeOrderForPublic(order: any, isAuthorizedOwner: boolean) {
+function sanitizeOrderForPublic(order: Record<string, unknown> | null, isAuthorizedOwner: boolean) {
   if (!order) return null;
 
   if (isAuthorizedOwner) {
@@ -49,11 +49,15 @@ function sanitizeOrderForPublic(order: any, isAuthorizedOwner: boolean) {
       pincode: rawAddress.pincode || '',
     },
     items: Array.isArray(order.items)
-      ? order.items.map((i: any) => ({
-          title: i.title || i.name || 'Syndicate Garment',
-          quantity: i.quantity || i.units || 1,
-          size: i.size || (i.sku?.includes('-') ? i.sku.split('-').pop() : undefined),
-        }))
+      ? order.items.map((item) => {
+          const i = item as Record<string, unknown>;
+          const sku = typeof i.sku === 'string' ? i.sku : '';
+          return {
+            title: i.title || i.name || 'Syndicate Garment',
+            quantity: i.quantity || i.units || 1,
+            size: i.size || (sku.includes('-') ? sku.split('-').pop() : undefined),
+          };
+        })
       : [],
   };
 }

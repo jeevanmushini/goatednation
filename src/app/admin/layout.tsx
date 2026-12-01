@@ -54,6 +54,8 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
 
   const navItems = [
     { label: 'Overview', href: '/admin', icon: LayoutDashboard },
+    { label: 'Live Orders', href: '/admin/orders', icon: ShoppingBag },
+    { label: 'Discount Coupons', href: '/admin/coupons', icon: Grid },
     { label: 'Homepage CMS', href: '/admin/homepage', icon: Layers },
     { label: 'Drops & Products', href: '/admin/products', icon: ShoppingBag },
     { label: 'Collections / Decks', href: '/admin/categories', icon: Grid },
@@ -65,10 +67,14 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
     { label: 'Store Settings', href: '/admin/settings', icon: Settings },
   ];
 
-  const handlePublish = () => {
-    publishChanges();
-    setPublishedToast(true);
-    setTimeout(() => setPublishedToast(false), 3000);
+  const handlePublish = async () => {
+    const res = await publishChanges();
+    if (res?.success) {
+      setPublishedToast(true);
+      setTimeout(() => setPublishedToast(false), 3000);
+    } else {
+      alert(res?.error || 'Failed to publish CMS changes.');
+    }
   };
 
   const handleConfirmReset = () => {

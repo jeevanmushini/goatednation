@@ -1,28 +1,11 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { verifyJwt } from '../../../../lib/auth/jwt';
+import { requireAdmin } from '../../../../lib/auth/adminAuth';
 import { getAllUsersForAdmin } from '../../../../lib/auth/userDb';
 
 export async function GET(req: NextRequest) {
   try {
-    // 1. Enforce strict Admin authentication
-    const authCookie = req.cookies.get('auth_token')?.value;
-    const authHeader = req.headers.get('authorization')?.replace('Bearer ', '');
-    const token = authCookie || authHeader;
-
-    if (!token) {
-      return NextResponse.json(
-        { success: false, error: 'Unauthorized. Authentication required.' },
-        { status: 401 }
-      );
-    }
-
-    const payload = verifyJwt(token);
-    if (!payload || payload.role !== 'ADMIN') {
-      return NextResponse.json(
-        { success: false, error: 'Forbidden. Administrator privileges required.' },
-        { status: 403 }
-      );
-    }
+    const auth = await requireAdmin(req);
+    if (!auth.authorized) return auth.response;
 
     // 2. Query parameters
     const searchParams = req.nextUrl.searchParams;

@@ -1,15 +1,11 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { verifyJwt } from '../../../../lib/auth/jwt';
+import { requireAdmin } from '../../../../lib/auth/adminAuth';
 import { getSettingFromNeon, saveSettingToNeon } from '../../../../lib/db/neon';
 
 export async function GET(req: NextRequest) {
   try {
-    const token = req.cookies.get('auth_token')?.value;
-    const payload = token ? verifyJwt(token) : null;
-
-    if (!payload || payload.role !== 'ADMIN') {
-      return NextResponse.json({ success: false, error: 'Admin clearance required.' }, { status: 403 });
-    }
+    const auth = await requireAdmin(req);
+    if (!auth.authorized) return auth.response;
 
     const neonClientId = await getSettingFromNeon('GOOGLE_CLIENT_ID');
     const neonClientSecret = await getSettingFromNeon('GOOGLE_CLIENT_SECRET');
@@ -38,12 +34,8 @@ export async function GET(req: NextRequest) {
 
 export async function POST(req: NextRequest) {
   try {
-    const token = req.cookies.get('auth_token')?.value;
-    const payload = token ? verifyJwt(token) : null;
-
-    if (!payload || payload.role !== 'ADMIN') {
-      return NextResponse.json({ success: false, error: 'Admin clearance required.' }, { status: 403 });
-    }
+    const auth = await requireAdmin(req);
+    if (!auth.authorized) return auth.response;
 
     const body = await req.json();
     const { googleClientId, googleClientSecret } = body;

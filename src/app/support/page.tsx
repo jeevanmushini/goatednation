@@ -102,8 +102,20 @@ function SupportPortalContent() {
   const [deflectInput, setDeflectInput] = useState(paramOrderId);
   const [deflectLoading, setDeflectLoading] = useState(false);
   const [deflectResult, setDeflectResult] = useState<{
-    order?: any;
-    tracking?: any;
+    order?: {
+      id?: string;
+      status?: string;
+      awbCode?: string;
+      totalAmount?: number;
+      items?: Array<{ title?: string; name?: string; quantity?: number; units?: number }>;
+    };
+    tracking?: {
+      currentStatus?: string;
+      courierName?: string;
+      awbCode?: string;
+      estimatedDelivery?: string;
+      scans?: Array<{ status?: string; activity?: string; location?: string; date?: string }>;
+    };
   } | null>(null);
   const [deflectError, setDeflectError] = useState<string | null>(null);
   const [deflectDismissed, setDeflectDismissed] = useState(false);
@@ -154,10 +166,12 @@ function SupportPortalContent() {
 
   // Auto-fill user credentials when loaded
   useEffect(() => {
-    if (user) {
+    if (!user) return;
+    const id = requestAnimationFrame(() => {
       if (!customerName) setCustomerName(user.name || '');
       if (!customerEmail) setCustomerEmail(user.email || '');
-    }
+    });
+    return () => cancelAnimationFrame(id);
   }, [user]);
 
   // Handle Smart Tracking Deflection Lookup

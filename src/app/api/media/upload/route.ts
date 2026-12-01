@@ -3,9 +3,9 @@ import { writeFile, mkdir } from 'fs/promises';
 import { existsSync } from 'fs';
 import path from 'path';
 import { uploadToCloudinary, isCloudinaryConfigured } from '../../../../lib/cloudinary';
-import { verifyJwt } from '../../../../lib/auth/jwt';
+import { requireAdmin } from '../../../../lib/auth/adminAuth';
 
-// Allowed MIME types and extensions
+// Allowed MIME types and extensions (SVG disallowed to prevent stored XSS)
 const ALLOWED_TYPES = [
   'image/jpeg',
   'image/jpg',
@@ -13,25 +13,15 @@ const ALLOWED_TYPES = [
   'image/webp',
   'image/avif',
   'image/gif',
-  'image/svg+xml',
 ];
 
 const MAX_SIZE_BYTES = 10 * 1024 * 1024; // 10 MB
 
 export async function POST(req: NextRequest) {
   try {
-    const cookieToken =
-      req.cookies.get('auth_token')?.value ||
-      req.cookies.get('gn_auth_token')?.value;
-    const headerToken = req.headers.get('authorization')?.replace(/^Bearer\s+/i, '');
-    const token = headerToken || cookieToken;
-    const payload = token ? verifyJwt(token) : null;
-
-    if (!payload || payload.role !== 'ADMIN') {
-      return NextResponse.json(
-        { success: false, error: 'Unauthorized: Admin clearance required to upload media.' },
-        { status: 401 }
-      );
+    const auth = await requireAdmin(req);
+    if (!auth.authorized) {
+      return auth.response;
     }
 
     const formData = await req.formData();

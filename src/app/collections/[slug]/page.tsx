@@ -85,14 +85,6 @@ export default function CategoryCollectionPage({
   const cmsProducts = useCmsStore((state) => state.products);
   const deletedProductIds = useCmsStore((state) => state.deletedProductIds || []);
 
-  React.useEffect(() => {
-    useCmsStore.getState().syncFromServer(true);
-  }, []);
-
-  if (slug === 'all-products' || slug === 'all') {
-    return <CollectionsClientView />;
-  }
-
   const allCategories = cmsCategories;
   const allProducts = React.useMemo(() => {
     const deletedSet = new Set(deletedProductIds);
@@ -101,6 +93,14 @@ export default function CategoryCollectionPage({
     }
     return [];
   }, [cmsProducts, deletedProductIds]);
+
+  React.useEffect(() => {
+    useCmsStore.getState().syncFromServer(true);
+  }, []);
+
+  if (slug === 'all-products' || slug === 'all') {
+    return <CollectionsClientView />;
+  }
 
   const mapped = CATEGORY_MAP[slug.toLowerCase()];
   const fallbackCat = allCategories.find((c) => c.slug === slug);
@@ -113,12 +113,22 @@ export default function CategoryCollectionPage({
 
   const targetCategoryKey = mapped?.filterKey || slug;
 
-  const filteredProducts = allProducts.filter(
-    (p) =>
+  const slugLower = slug.toLowerCase();
+  const isAccessorySubSlug = ['caps', 'cap', 'deskmat', 'deskmats', 'backpack', 'backpacks'].includes(slugLower);
+  const filteredProducts = allProducts.filter((p) => {
+    if (isAccessorySubSlug) {
+      const term = slugLower.replace(/s$/, '');
+      return (
+        p.slug.toLowerCase().includes(term) ||
+        p.title.toLowerCase().includes(term)
+      );
+    }
+    return (
       p.category === (targetCategoryKey as ProductCategory) ||
-      p.slug.toLowerCase().includes(slug.toLowerCase()) ||
-      p.title.toLowerCase().includes(slug.toLowerCase())
-  );
+      p.slug.toLowerCase().includes(slugLower) ||
+      p.title.toLowerCase().includes(slugLower)
+    );
+  });
 
   const displayProducts = filteredProducts;
 

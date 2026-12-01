@@ -59,6 +59,12 @@ function loadUsersFromLocal(): UserRecord[] {
     console.warn('[UserDb] Local users file read warning:', err);
   }
 
+  // Never seed demo accounts in production (SEC-07)
+  if (process.env.NODE_ENV === 'production' && process.env.ENABLE_DEMO_SEED !== 'true') {
+    cachedUsers = [];
+    return cachedUsers;
+  }
+
   cachedUsers = [...SEED_USERS];
   return cachedUsers;
 }

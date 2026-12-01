@@ -1,9 +1,15 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { createShiprocketOrder } from '../../../../lib/shiprocket';
 import { ShippingOrderPayload } from '../../../../types/shipping';
-import { saveOrderToNeon } from '../../../../lib/db/neon';
+import {
+  saveOrderToNeon,
+  getOrderByIdFromNeon,
+  markCheckoutRecovered,
+  incrementCouponUsageInNeon,
+} from '../../../../lib/db/neon';
 import { recordShipmentEvent } from '../../../../lib/shippingLedger';
 import { sendOrderConfirmationEmail } from '../../../../lib/email/mailer';
+import { requireAdmin } from '../../../../lib/auth/adminAuth';
 
 export async function POST(req: NextRequest) {
   try {
@@ -16,7 +22,52 @@ export async function POST(req: NextRequest) {
       );
     }
 
+    // SEC-02: For Prepaid orders, require either an existing PAID/CONFIRMED order in DB or Admin auth
+    if (payload.paymentMethod === 'Prepaid') {
+      const existing = await getOrderByIdFromNeon(payload.orderId);
+      const isPaid = existing && (existing.status === 'PAID' || existing.status === 'CONFIRMED');
+      if (!isPaid) {
+        const adminCheck = await requireAdmin(req);
+        if (!adminCheck.authorized) {
+          return NextResponse.json(
+            { success: false, error: 'Prepaid order payment must be verified before shipment creation.' },
+            { status: 403 }
+          );
+        }
+      }
+    }
+
+    const existingOrder = await getOrderByIdFromNeon(payload.orderId);
+    // Idempotency: if Shiprocket order already created by server verify/webhook, return it
+    if (existingOrder?.shiprocketOrderId) {
+      return NextResponse.json({
+        success: true,
+        message: 'Shiprocket shipment already manifested',
+        data: {
+          success: true,
+          orderId: Number(existingOrder.shiprocketOrderId) || existingOrder.shiprocketOrderId,
+          awbCode: existingOrder.awbCode || '',
+          courierName: 'Shiprocket Express',
+          status: existingOrder.status || 'CONFIRMED',
+        },
+      });
+    }
+
     const shiprocketOrder = await createShiprocketOrder(payload);
+
+    // SHIP-01: Do not fake success if Shiprocket returned an error
+    if (!shiprocketOrder.success) {
+      return NextResponse.json(
+        {
+          success: false,
+          error: shiprocketOrder.error || 'Shiprocket rejected the shipment request.',
+        },
+        { status: 502 }
+      );
+    }
+
+    const discount = Number(payload.discount || 0);
+    const totalAmount = Math.max(0, (payload.subtotal || 0) - discount + (payload.shippingCharge || 0));
 
     // 1. Persist order details to Neon Postgres app_orders table (PROD-04)
     await saveOrderToNeon({
@@ -35,10 +86,19 @@ export async function POST(req: NextRequest) {
         pincode: payload.pincode,
         paymentMethod: payload.paymentMethod,
       },
-      totalAmount: (payload.subtotal || 0) + (payload.shippingCharge || 0),
+      totalAmount,
+      discountAmount: discount,
+      couponCode: payload.couponCode,
     }).catch((err) => {
       console.warn('[Shipping API] Failed to record order in Neon:', err);
     });
+
+    if (payload.email) {
+      await markCheckoutRecovered(payload.email).catch(() => {});
+    }
+    if (payload.couponCode && payload.paymentMethod === 'COD') {
+      await incrementCouponUsageInNeon(payload.couponCode).catch(() => {});
+    }
 
     // 2. Record shipment event in persistent shipping ledger (BUG-08)
     recordShipmentEvent({
@@ -65,7 +125,8 @@ export async function POST(req: NextRequest) {
           })),
           subtotal: payload.subtotal || 0,
           shippingCharge: payload.shippingCharge || 0,
-          totalAmount: (payload.subtotal || 0) + (payload.shippingCharge || 0),
+          discount,
+          totalAmount,
           shippingAddress: {
             customerName: payload.customerName,
             address: payload.address,

@@ -1,30 +1,13 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { verifyJwt } from '../../../../lib/auth/jwt';
+import { requireAdmin } from '../../../../lib/auth/adminAuth';
 import { getUsersFromNeon } from '../../../../lib/db/neon';
 import { sendNewDropEmail } from '../../../../lib/email/mailer';
 import { UserRecord } from '../../../../types/auth';
 
 export async function POST(req: NextRequest) {
   try {
-    // 1. Authorize admin clearance via JWT token cookie or header
-    const token =
-      req.cookies.get('auth_token')?.value ||
-      req.headers.get('authorization')?.replace(/^Bearer\s+/i, '');
-
-    if (!token) {
-      return NextResponse.json(
-        { success: false, error: 'Authentication required. Admin token missing.' },
-        { status: 401 }
-      );
-    }
-
-    const payload = verifyJwt(token);
-    if (!payload || payload.role !== 'ADMIN') {
-      return NextResponse.json(
-        { success: false, error: 'Forbidden. Syndicate Administrator clearance required.' },
-        { status: 403 }
-      );
-    }
+    const auth = await requireAdmin(req);
+    if (!auth.authorized) return auth.response;
 
     // 2. Parse broadcast payload
     const body = await req.json();

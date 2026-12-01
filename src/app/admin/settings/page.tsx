@@ -19,7 +19,10 @@ export default function AdminSettingsPage() {
   }, []);
 
   useEffect(() => {
-    setFormData({ ...currentSettings });
+    const id = requestAnimationFrame(() => {
+      setFormData({ ...currentSettings });
+    });
+    return () => cancelAnimationFrame(id);
   }, [currentSettings]);
 
   // Google OAuth Settings State

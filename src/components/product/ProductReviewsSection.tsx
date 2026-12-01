@@ -49,31 +49,36 @@ export const ProductReviewsSection: React.FC<ProductReviewsSectionProps> = ({
   // Fetch reviews from Neon DB via API
   useEffect(() => {
     let isMounted = true;
-    setIsLoading(true);
-
-    fetch(`/api/reviews?productId=${encodeURIComponent(productId)}`)
-      .then((res) => res.json())
-      .then((data) => {
-        if (isMounted && data.success && Array.isArray(data.reviews)) {
-          setReviews(data.reviews);
-        }
-      })
-      .catch((err) => console.warn('[ProductReviews] Fetch error:', err))
-      .finally(() => {
-        if (isMounted) setIsLoading(false);
-      });
+    const id = requestAnimationFrame(() => {
+      if (!isMounted) return;
+      setIsLoading(true);
+      fetch(`/api/reviews?productId=${encodeURIComponent(productId)}`)
+        .then((res) => res.json())
+        .then((data) => {
+          if (isMounted && data.success && Array.isArray(data.reviews)) {
+            setReviews(data.reviews);
+          }
+        })
+        .catch((err) => console.warn('[ProductReviews] Fetch error:', err))
+        .finally(() => {
+          if (isMounted) setIsLoading(false);
+        });
+    });
 
     return () => {
       isMounted = false;
+      cancelAnimationFrame(id);
     };
   }, [productId]);
 
   // Pre-fill user details if logged in
   useEffect(() => {
-    if (user) {
+    if (!user) return;
+    const id = requestAnimationFrame(() => {
       if (user.name) setFormName((prev) => prev || user.name);
       if (user.email) setFormEmail((prev) => prev || user.email);
-    }
+    });
+    return () => cancelAnimationFrame(id);
   }, [user]);
 
   // Calculations

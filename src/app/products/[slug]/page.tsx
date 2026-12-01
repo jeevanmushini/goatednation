@@ -41,6 +41,9 @@ export default function ProductDetailPage({
   const { slug } = use(params);
   const cmsProducts = useCmsStore((state) => state.products);
   const deletedProductIds = useCmsStore((state) => state.deletedProductIds || []);
+  const addItem = useCartStore((state) => state.addItem);
+  const openDrawer = useCartStore((state) => state.openDrawer);
+  const { isInWishlist, toggleWishlist } = useWishlistStore();
   const [fetchedProduct, setFetchedProduct] = useState<Product | null>(null);
   const [isResolving, setIsResolving] = useState(true);
 
@@ -54,8 +57,13 @@ export default function ProductDetailPage({
   React.useEffect(() => {
     let active = true;
     if (product) {
-      setIsResolving(false);
-      return;
+      const id = requestAnimationFrame(() => {
+        if (active) setIsResolving(false);
+      });
+      return () => {
+        active = false;
+        cancelAnimationFrame(id);
+      };
     }
 
     async function resolveProduct() {
@@ -99,10 +107,12 @@ export default function ProductDetailPage({
   const [copiedLink, setCopiedLink] = useState(false);
 
   React.useEffect(() => {
-    if (product) {
+    if (!product) return;
+    const id = requestAnimationFrame(() => {
       if (product.sizes[0]) setSelectedSize(product.sizes[0]);
       if (product.colors[0]?.name) setSelectedColor(product.colors[0].name);
-    }
+    });
+    return () => cancelAnimationFrame(id);
   }, [product]);
 
   const isPointerDown = useRef(false);
@@ -190,9 +200,6 @@ export default function ProductDetailPage({
     isVerticalScroll.current = false;
   };
 
-  const addItem = useCartStore((state) => state.addItem);
-  const openDrawer = useCartStore((state) => state.openDrawer);
-  const { isInWishlist, toggleWishlist } = useWishlistStore();
   const isSaved = isInWishlist(product.id);
 
   const handleAddToCart = () => {
@@ -241,10 +248,14 @@ export default function ProductDetailPage({
     }
   };
 
-  const allProducts = cmsProducts;
-  const relatedProducts = allProducts.filter(
-    (p: Product) => p.id !== product.id && (p.category === product.category || p.anime === product.anime)
-  ).slice(0, 4);
+  const relatedProducts = cmsProducts
+    .filter(
+      (p: Product) =>
+        p.id !== product.id &&
+        !deletedSet.has(p.id) &&
+        (p.category === product.category || p.anime === product.anime)
+    )
+    .slice(0, 4);
 
   const discountPercent =
     product.discountPercent ||
@@ -535,8 +546,9 @@ export default function ProductDetailPage({
                     </button>
                     <span className="font-mono text-xs font-bold text-black px-1">{quantity}</span>
                     <button
-                      onClick={() => setQuantity(quantity + 1)}
-                      className="p-1 text-[#666666] hover:text-black transition-colors"
+                      onClick={() => setQuantity(Math.min(product.stockCount || 99, quantity + 1))}
+                      disabled={quantity >= (product.stockCount || 99)}
+                      className="p-1 text-[#666666] hover:text-black transition-colors disabled:opacity-30"
                     >
                       <Plus className="w-3.5 h-3.5" />
                     </button>
@@ -544,18 +556,24 @@ export default function ProductDetailPage({
 
                   <button
                     onClick={handleAddToCart}
-                    className="flex-1 py-3.5 rounded bg-black hover:bg-[#222222] text-white font-mono font-bold text-xs uppercase tracking-widest flex items-center justify-center space-x-2 transition-all active:scale-95 shadow-sm"
+                    disabled={!product.inStock || (product.stockCount ?? 1) <= 0}
+                    className="flex-1 py-3.5 rounded bg-black hover:bg-[#222222] text-white font-mono font-bold text-xs uppercase tracking-widest flex items-center justify-center space-x-2 transition-all active:scale-95 shadow-sm disabled:opacity-40 disabled:cursor-not-allowed"
                   >
                     <ShoppingBag className="w-4 h-4" />
-                    <span>ADD TO BAG</span>
+                    <span>{!product.inStock || (product.stockCount ?? 1) <= 0 ? 'OUT OF STOCK' : 'ADD TO BAG'}</span>
                   </button>
                 </div>
 
                 <button
                   onClick={handleBuyNow}
-                  className="w-full py-3.5 rounded bg-[#FF4D00] hover:bg-[#e04400] text-white font-mono font-bold text-xs uppercase tracking-widest flex items-center justify-center space-x-2 transition-all active:scale-95 shadow-md"
+                  disabled={!product.inStock || (product.stockCount ?? 1) <= 0}
+                  className="w-full py-3.5 rounded bg-[#FF4D00] hover:bg-[#e04400] text-white font-mono font-bold text-xs uppercase tracking-widest flex items-center justify-center space-x-2 transition-all active:scale-95 shadow-md disabled:opacity-40 disabled:cursor-not-allowed"
                 >
-                  <span>BUY NOW &bull; EXPRESS CHECKOUT</span>
+                  <span>
+                    {!product.inStock || (product.stockCount ?? 1) <= 0
+                      ? 'SOLD OUT // RESTOCKING SOON'
+                      : 'BUY NOW • EXPRESS CHECKOUT'}
+                  </span>
                 </button>
               </div>
 

@@ -83,8 +83,11 @@ export function verifyRazorpayPayment(
 ): PaymentVerificationResponse {
   const { keySecret } = getRazorpayKeys();
 
-  // If in demo mode without live secret, treat valid mock pattern as verified
+  // Fail closed in production if keySecret is missing or demo (SEC-07)
   if (keySecret.includes('demo') || !keySecret) {
+    if (process.env.NODE_ENV === 'production') {
+      throw new Error('RAZORPAY_KEY_SECRET must be configured with a live secret in production.');
+    }
     return {
       verified: true,
       orderId: params.razorpay_order_id,

@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { verifyJwt } from '@/lib/auth/jwt';
+import { requireAdmin } from '@/lib/auth/adminAuth';
 import {
   getTicketByIdFromNeon,
   addTicketMessageInNeon,
@@ -8,28 +8,14 @@ import {
 import { sendTicketUpdateEmail } from '@/lib/email/mailer';
 import { TicketMessage } from '@/types/ticket';
 
-function getAdminUser(req: NextRequest) {
-  const token =
-    req.cookies.get('auth_token')?.value ||
-    req.headers.get('authorization')?.replace(/^Bearer\s+/i, '');
-
-  if (!token) return null;
-  const payload = verifyJwt(token);
-  return payload && payload.role === 'ADMIN' ? payload : null;
-}
-
 export async function POST(
   req: NextRequest,
   { params }: { params: Promise<{ ticketId: string }> }
 ) {
   try {
-    const adminUser = getAdminUser(req);
-    if (!adminUser) {
-      return NextResponse.json(
-        { success: false, error: 'Unauthorized. Admin credentials required.' },
-        { status: 401 }
-      );
-    }
+    const auth = await requireAdmin(req);
+    if (!auth.authorized) return auth.response;
+    const adminUser = auth.payload;
 
     const { ticketId } = await params;
     const ticket = await getTicketByIdFromNeon(ticketId);

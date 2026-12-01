@@ -1,11 +1,11 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { verifyJwt } from '@/lib/auth/jwt';
+import { requireAdmin } from '@/lib/auth/adminAuth';
 import {
   getTicketByIdFromNeon,
   getOrderByIdFromNeon,
   updateTicketInNeon,
   addTicketMessageInNeon,
-  saveOrderToNeon,
+  updateOrderStatusInNeon,
 } from '@/lib/db/neon';
 import {
   createShiprocketReturnOrder,
@@ -15,27 +15,13 @@ import {
 import { sendTicketUpdateEmail, sendTicketResolvedEmail } from '@/lib/email/mailer';
 import { TicketMessage } from '@/types/ticket';
 
-function checkAdminAuth(req: NextRequest): boolean {
-  const token =
-    req.cookies.get('auth_token')?.value ||
-    req.headers.get('authorization')?.replace(/^Bearer\s+/i, '');
-
-  if (!token) return false;
-  const payload = verifyJwt(token);
-  return Boolean(payload && payload.role === 'ADMIN');
-}
-
 export async function POST(
   req: NextRequest,
   { params }: { params: Promise<{ ticketId: string }> }
 ) {
   try {
-    if (!checkAdminAuth(req)) {
-      return NextResponse.json(
-        { success: false, error: 'Unauthorized. Admin credentials required.' },
-        { status: 401 }
-      );
-    }
+    const auth = await requireAdmin(req);
+    if (!auth.authorized) return auth.response;
 
     const { ticketId } = await params;
     const ticket = await getTicketByIdFromNeon(ticketId);
@@ -172,13 +158,11 @@ export async function POST(
     if (action === 'CANCEL_ORDER') {
       const orderId = ticket.orderId || body.orderId;
       if (orderId) {
-        await cancelShiprocketOrder([Number(orderId) || 10492]);
-
-        await saveOrderToNeon({
-          id: orderId,
-          status: 'CANCELLED',
-          items: [],
-        }).catch(() => {});
+        const orderRecord = await getOrderByIdFromNeon(orderId);
+        if (orderRecord?.shiprocketOrderId) {
+          await cancelShiprocketOrder([Number(orderRecord.shiprocketOrderId)]);
+        }
+        await updateOrderStatusInNeon(orderId, 'CANCELLED').catch(() => {});
       }
 
       await updateTicketInNeon(ticket.id, {
@@ -199,7 +183,7 @@ export async function POST(
       await addTicketMessageInNeon(systemMsg);
 
       const refreshed = (await getTicketByIdFromNeon(ticket.id)) || ticket;
-      sendTicketResolvedEmail({
+      await sendTicketResolvedEmail({
         ticket: refreshed,
         resolutionNotes: 'Your order cancellation request has been executed successfully.',
       }).catch(() => {});

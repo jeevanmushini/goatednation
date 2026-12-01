@@ -1,6 +1,13 @@
 import { NextRequest, NextResponse } from 'next/server';
 import crypto from 'crypto';
-import { saveOrderToNeon } from '../../../../lib/db/neon';
+import {
+  saveOrderToNeon,
+  getOrderByIdFromNeon,
+  markCheckoutRecovered,
+  incrementCouponUsageInNeon,
+} from '../../../../lib/db/neon';
+import { createShiprocketOrder } from '../../../../lib/shiprocket';
+import { recordShipmentEvent } from '../../../../lib/shippingLedger';
 
 export async function POST(req: NextRequest) {
   try {
@@ -51,9 +58,10 @@ export async function POST(req: NextRequest) {
       console.log(`[Razorpay Webhook] Payment verified: orderId=${orderId}, paymentId=${paymentId}, email=${email}`);
 
       // Persist order details to Neon Postgres database
+      const existing = await getOrderByIdFromNeon(orderId);
       await saveOrderToNeon({
         id: orderId,
-        userEmail: email,
+        userEmail: email || existing?.userEmail,
         razorpayOrderId: paymentEntity?.order_id,
         razorpayPaymentId: paymentId,
         status: 'PAID',
@@ -63,6 +71,63 @@ export async function POST(req: NextRequest) {
       }).catch((err) => {
         console.warn('[Razorpay Webhook] Failed to record order in Neon:', err);
       });
+
+      const order = await getOrderByIdFromNeon(orderId);
+      if (order?.userEmail) {
+        await markCheckoutRecovered(order.userEmail).catch(() => {});
+      }
+      if (order?.couponCode && existing?.status !== 'PAID' && existing?.status !== 'CONFIRMED') {
+        await incrementCouponUsageInNeon(order.couponCode).catch(() => {});
+      }
+
+      // Idempotent server-side Shiprocket booking if not already manifested (SHIP-06)
+      const addr = (order?.shippingAddress || {}) as Record<string, string>;
+      if (order && !order.shiprocketOrderId && addr.pincode && (order.items?.length || 0) > 0) {
+        try {
+          const itemsList = (order.items || []) as Array<Record<string, unknown>>;
+          const sr = await createShiprocketOrder({
+            orderId: order.id,
+            orderDate: order.createdAt || new Date().toISOString(),
+            customerName: addr.customerName || addr.name || 'Collector',
+            email: order.userEmail || '',
+            phone: addr.phone || '',
+            address: addr.address || '',
+            city: addr.city || '',
+            state: addr.state || '',
+            pincode: addr.pincode,
+            paymentMethod: 'Prepaid',
+            subtotal: Number(order.totalAmount || 0) + Number(order.discountAmount || 0),
+            shippingCharge: 0,
+            discount: Number(order.discountAmount || 0),
+            couponCode: order.couponCode,
+            items: itemsList.map((i) => ({
+              name: String(i.name || i.title || 'Syndicate Garment'),
+              sku: String(i.sku || i.productId || 'GN-SKU'),
+              units: Number(i.units || i.quantity || 1),
+              sellingPrice: Number(i.sellingPrice || i.price || 0),
+            })),
+          });
+          if (sr.success) {
+            await saveOrderToNeon({
+              id: order.id,
+              shiprocketOrderId: sr.orderId ? String(sr.orderId) : undefined,
+              awbCode: sr.awbCode || undefined,
+              status: 'CONFIRMED',
+              items: [],
+            });
+            recordShipmentEvent({
+              orderId: order.id,
+              awbCode: sr.awbCode || '',
+              shipmentId: String(sr.shipmentId || ''),
+              status: 'CONFIRMED',
+              eventType: 'SHIPMENT_BOOKED',
+              details: sr,
+            });
+          }
+        } catch (srErr) {
+          console.warn('[Razorpay Webhook] Shiprocket fallback notice:', srErr);
+        }
+      }
     }
 
     return NextResponse.json({ status: 'ok', received: true });

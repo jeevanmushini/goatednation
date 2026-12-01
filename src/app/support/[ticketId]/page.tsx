@@ -76,18 +76,11 @@ function TicketThreadContent({ ticketId }: { ticketId: string }) {
   };
 
   useEffect(() => {
-    loadThread();
+    const id = requestAnimationFrame(() => {
+      loadThread();
+    });
+    return () => cancelAnimationFrame(id);
   }, [ticketId]);
-
-  // Handle URL deep links for rating or reopening (e.g. from email links)
-  useEffect(() => {
-    if (queryRate && !ratingSubmitted) {
-      handleRate(Number(queryRate));
-    }
-    if (queryAction === 'reopen') {
-      handleReopen();
-    }
-  }, [queryRate, queryAction]);
 
   // Submit CSAT Rating
   const handleRate = async (stars: number) => {
@@ -131,6 +124,19 @@ function TicketThreadContent({ ticketId }: { ticketId: string }) {
       console.warn('Failed to reopen ticket.');
     }
   };
+
+  // Handle URL deep links for rating or reopening (e.g. from email links)
+  useEffect(() => {
+    const id = requestAnimationFrame(() => {
+      if (queryRate && !ratingSubmitted) {
+        void handleRate(Number(queryRate));
+      }
+      if (queryAction === 'reopen') {
+        void handleReopen();
+      }
+    });
+    return () => cancelAnimationFrame(id);
+  }, [queryRate, queryAction]);
 
   // Upload Reply Attachment
   const handleUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -257,7 +263,7 @@ function TicketThreadContent({ ticketId }: { ticketId: string }) {
                   {ticket.status.replace(/_/g, ' ')}
                 </span>
                 <span className="text-[10px] text-[#888888] font-bold">
-                  // {ticket.category.replace(/_/g, ' ')}
+                  {'// '} {ticket.category.replace(/_/g, ' ')}
                 </span>
               </div>
               <h2 className="text-sm font-bold text-[#333333]">{ticket.subject}</h2>

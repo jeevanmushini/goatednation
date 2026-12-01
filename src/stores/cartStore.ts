@@ -1,6 +1,7 @@
 import { create } from 'zustand';
 import { persist, createJSONStorage } from 'zustand/middleware';
-import { CartItem, CouponDiscount, DEFAULT_COUPONS } from '../types/cart';
+import { CartItem, CouponDiscount } from '../types/cart';
+import { useCmsStore } from '../lib/cms/cmsStore';
 
 interface CartState {
   items: CartItem[];
@@ -17,7 +18,7 @@ interface CartState {
   openDrawer: () => void;
   closeDrawer: () => void;
   toggleDrawer: () => void;
-  applyCoupon: (code: string) => boolean;
+  applyCoupon: (code: string) => Promise<boolean>;
   removeCoupon: () => void;
 
   // Computed values
@@ -87,15 +88,40 @@ export const useCartStore = create<CartState>()(
       closeDrawer: () => set({ isOpen: false }),
       toggleDrawer: () => set({ isOpen: !get().isOpen }),
 
-      applyCoupon: (code: string) => {
+      applyCoupon: async (code: string) => {
         const normalized = code.trim().toUpperCase();
-        const found = DEFAULT_COUPONS.find((c) => c.code === normalized);
+        if (!normalized) {
+          set({ couponError: 'Please enter a coupon code.' });
+          return false;
+        }
 
-        if (found) {
-          set({ appliedCoupon: found, couponError: null });
-          return true;
-        } else {
-          set({ couponError: 'Invalid coupon code. Try WELCOME10 or CULT15' });
+        try {
+          const subtotal = get().getSubtotal();
+          const res = await fetch('/api/coupons/validate', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ code: normalized, subtotal }),
+          });
+          const data = await res.json();
+
+          if (res.ok && data.valid) {
+            set({
+              appliedCoupon: {
+                code: data.code,
+                discountPercentage: data.discountType === 'PERCENT' ? data.discountValue : 0,
+                discountType: data.discountType,
+                discountValue: data.discountValue,
+                description: data.description || `${data.code} applied`,
+              },
+              couponError: null,
+            });
+            return true;
+          }
+
+          set({ couponError: data.error || 'Invalid or expired coupon code.' });
+          return false;
+        } catch {
+          set({ couponError: 'Could not verify coupon code. Please try again.' });
           return false;
         }
       },
@@ -109,15 +135,30 @@ export const useCartStore = create<CartState>()(
       getDiscount: () => {
         const subtotal = get().getSubtotal();
         const coupon = get().appliedCoupon;
-        if (!coupon) return 0;
-        return Math.round((subtotal * coupon.discountPercentage) / 100);
+        if (!coupon || subtotal <= 0) return 0;
+
+        let discount = 0;
+        if (coupon.discountType === 'FLAT' && coupon.discountValue != null) {
+          discount = Math.round(coupon.discountValue);
+        } else {
+          const pct = coupon.discountValue ?? coupon.discountPercentage ?? 0;
+          discount = Math.round((subtotal * pct) / 100);
+        }
+        if (coupon.maxDiscountAmount != null && discount > coupon.maxDiscountAmount) {
+          discount = Math.round(coupon.maxDiscountAmount);
+        }
+        return Math.min(subtotal, Math.max(0, discount));
       },
 
       getShipping: () => {
         const subtotal = get().getSubtotal();
         if (subtotal === 0) return 0;
-        // Free shipping on orders over ₹999
-        return subtotal >= 999 ? 0 : 99;
+        const settings = useCmsStore.getState().settings as
+          | { freeShippingThreshold?: number; standardShippingRate?: number }
+          | undefined;
+        const threshold = Number(settings?.freeShippingThreshold ?? 999);
+        const standardRate = Number(settings?.standardShippingRate ?? 99);
+        return subtotal >= threshold ? 0 : standardRate;
       },
 
       getTotal: () => {
@@ -134,11 +175,15 @@ export const useCartStore = create<CartState>()(
     }),
     {
       name: 'goatednation-cart-storage',
-      storage: createJSONStorage(() => (typeof window !== 'undefined' ? sessionStorage : {
-        getItem: () => null,
-        setItem: () => {},
-        removeItem: () => {},
-      })),
+      storage: createJSONStorage(() =>
+        typeof window !== 'undefined'
+          ? sessionStorage
+          : {
+              getItem: () => null,
+              setItem: () => {},
+              removeItem: () => {},
+            }
+      ),
       partialize: (state) => ({
         items: state.items,
         appliedCoupon: state.appliedCoupon,

@@ -109,35 +109,56 @@ function SettingsContent() {
     }
   }, [isLoading, isAuthenticated, router]);
 
-  // Load User Orders
+  // Load User Orders & Preferences
   useEffect(() => {
-    if (user?.email) {
+    if (!user?.email) return;
+    let active = true;
+    const id = requestAnimationFrame(() => {
+      if (!active) return;
       setLoadingOrders(true);
-      fetch(`/api/user/orders?email=${encodeURIComponent(user.email)}`)
+      fetch('/api/user/orders')
         .then((res) => res.json())
         .then((data) => {
+          if (!active) return;
           if (data.success && Array.isArray(data.orders)) {
             setOrders(data.orders);
-            // Check if any order is flagged with NDR
             const hasNdr = data.orders.some((o: UserOrder) => o.status === 'NDR' || o.status === 'UNDELIVERED');
             if (hasNdr) setNdrAlert(true);
           }
         })
         .catch(() => {})
-        .finally(() => setLoadingOrders(false));
+        .finally(() => {
+          if (active) setLoadingOrders(false);
+        });
 
-      // Load User Tickets
       setLoadingTickets(true);
-      fetch(`/api/tickets?email=${encodeURIComponent(user.email)}`)
+      fetch('/api/tickets')
         .then((res) => res.json())
         .then((data) => {
-          if (data.success && Array.isArray(data.tickets)) {
+          if (active && data.success && Array.isArray(data.tickets)) {
             setTickets(data.tickets);
           }
         })
         .catch(() => {})
-        .finally(() => setLoadingTickets(false));
-    }
+        .finally(() => {
+          if (active) setLoadingTickets(false);
+        });
+
+      fetch('/api/user/preferences')
+        .then((res) => res.json())
+        .then((data) => {
+          if (active && data.success && data.prefs) {
+            setPrefDropAlerts(Boolean(data.prefs.newDrops));
+            setPrefLogisticsSms(Boolean(data.prefs.orderUpdates));
+            setPrefEditorialDigest(Boolean(data.prefs.promotions));
+          }
+        })
+        .catch(() => {});
+    });
+    return () => {
+      active = false;
+      cancelAnimationFrame(id);
+    };
   }, [user]);
 
   // Separate active in-flight vs delivered orders
@@ -167,13 +188,12 @@ function SettingsContent() {
 
     setSavingPassword(true);
     try {
-      const res = await fetch('/api/auth/reset-password', {
+      const res = await fetch('/api/auth/change-password', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
-          email: user?.email,
+          currentPassword,
           newPassword,
-          otp: 'DIRECT',
         }),
       });
       const data = await res.json();
@@ -250,7 +270,7 @@ function SettingsContent() {
               <h1 className="text-2xl sm:text-3xl font-extrabold uppercase font-mono tracking-tight text-black flex items-center gap-3">
                 <span>ACCOUNT ARCHIVE</span>
                 <span className="text-[10px] font-mono tracking-[0.2em] font-normal px-2.5 py-1 bg-black text-white rounded-none">
-                  // {user?.role || 'CUSTOMER'}
+                  {'// '} {user?.role || 'CUSTOMER'}
                 </span>
               </h1>
               <p className="text-xs text-[#666666] font-mono mt-1">
@@ -665,7 +685,7 @@ function SettingsContent() {
                             {t.status.replace(/_/g, ' ')}
                           </span>
                           <span className="text-[10px] text-[#888888]">
-                            // {t.category.replace(/_/g, ' ')}
+                            {'// '} {t.category.replace(/_/g, ' ')}
                           </span>
                         </div>
                         <h3 className="font-bold text-black text-sm">{t.subject}</h3>
@@ -826,7 +846,15 @@ function SettingsContent() {
                 <input
                   type="checkbox"
                   checked={prefDropAlerts}
-                  onChange={(e) => setPrefDropAlerts(e.target.checked)}
+                  onChange={(e) => {
+                    const next = e.target.checked;
+                    setPrefDropAlerts(next);
+                    fetch('/api/user/preferences', {
+                      method: 'PATCH',
+                      headers: { 'Content-Type': 'application/json' },
+                      body: JSON.stringify({ newDrops: next, orderUpdates: prefLogisticsSms, promotions: prefEditorialDigest }),
+                    }).catch(() => {});
+                  }}
                   className="w-4 h-4 accent-black"
                 />
               </label>
@@ -839,7 +867,15 @@ function SettingsContent() {
                 <input
                   type="checkbox"
                   checked={prefLogisticsSms}
-                  onChange={(e) => setPrefLogisticsSms(e.target.checked)}
+                  onChange={(e) => {
+                    const next = e.target.checked;
+                    setPrefLogisticsSms(next);
+                    fetch('/api/user/preferences', {
+                      method: 'PATCH',
+                      headers: { 'Content-Type': 'application/json' },
+                      body: JSON.stringify({ newDrops: prefDropAlerts, orderUpdates: next, promotions: prefEditorialDigest }),
+                    }).catch(() => {});
+                  }}
                   className="w-4 h-4 accent-black"
                 />
               </label>
@@ -852,7 +888,15 @@ function SettingsContent() {
                 <input
                   type="checkbox"
                   checked={prefEditorialDigest}
-                  onChange={(e) => setPrefEditorialDigest(e.target.checked)}
+                  onChange={(e) => {
+                    const next = e.target.checked;
+                    setPrefEditorialDigest(next);
+                    fetch('/api/user/preferences', {
+                      method: 'PATCH',
+                      headers: { 'Content-Type': 'application/json' },
+                      body: JSON.stringify({ newDrops: prefDropAlerts, orderUpdates: prefLogisticsSms, promotions: next }),
+                    }).catch(() => {});
+                  }}
                   className="w-4 h-4 accent-black"
                 />
               </label>

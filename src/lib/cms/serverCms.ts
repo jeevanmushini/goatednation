@@ -151,10 +151,12 @@ export async function getPublishedCmsData(): Promise<{ data: PublishedCmsData; s
     ? 'neon'
     : 'postgres';
 
-  // 1. Try Neon/Aiven Postgres + Redis Cache Layer
+  // 1. Try Neon/Aiven Postgres + Redis Cache Layer in parallel
   try {
-    const cachedCms = await getCachedCmsData<PublishedCmsData>();
-    const cachedProducts = await getCachedProducts();
+    const [cachedCms, cachedProducts] = await Promise.all([
+      getCachedCmsData<PublishedCmsData>(),
+      getCachedProducts(),
+    ]);
 
     if (cachedCms && typeof cachedCms === 'object' && Object.keys(cachedCms).length > 0) {
       const deletedSet = new Set(cachedCms.deletedProductIds || []);

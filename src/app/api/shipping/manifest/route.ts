@@ -1,7 +1,11 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { generateManifest } from '../../../../lib/shiprocket';
+import { requireAdmin } from '../../../../lib/auth/adminAuth';
 
 export async function POST(req: NextRequest) {
+  const auth = await requireAdmin(req);
+  if (!auth.authorized) return auth.response;
+
   try {
     const { shipmentIds } = await req.json();
 

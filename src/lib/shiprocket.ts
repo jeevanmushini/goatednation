@@ -81,11 +81,11 @@ export interface ShipmentRatesResponse {
 
 export interface CreateOrderResponse {
   success: boolean;
-  orderId: number;
-  shipmentId: number;
-  awbCode: string;
-  courierName: string;
-  status: string;
+  orderId?: number;
+  shipmentId?: number;
+  awbCode?: string;
+  courierName?: string;
+  status?: string;
   labelUrl?: string;
   error?: string;
 }
@@ -410,6 +410,20 @@ export async function getShipmentRates(
 export async function createShiprocketOrder(
   payload: ShippingOrderPayload
 ): Promise<CreateOrderResponse> {
+  // Sanitize 10-digit Indian mobile number & validate pincode/state (SHIP-05)
+  const sanitizedPhone = (payload.phone || '').replace(/\D/g, '').slice(-10);
+  const sanitizedPincode = (payload.pincode || '').replace(/\D/g, '').slice(0, 6);
+
+  if (sanitizedPhone.length !== 10) {
+    return { success: false, error: 'Valid 10-digit Indian mobile number is required for Shiprocket.' };
+  }
+  if (sanitizedPincode.length !== 6) {
+    return { success: false, error: 'Valid 6-digit PIN code is required for Shiprocket.' };
+  }
+  if (!payload.state?.trim() || !payload.address?.trim() || !payload.city?.trim()) {
+    return { success: false, error: 'Complete street address, city, and state are required.' };
+  }
+
   const token = await getShiprocketToken();
 
   if (token) {
@@ -423,11 +437,11 @@ export async function createShiprocketOrder(
         billing_last_name: '',
         billing_address: payload.address,
         billing_city: payload.city,
-        billing_pincode: payload.pincode,
+        billing_pincode: sanitizedPincode,
         billing_state: payload.state,
         billing_country: 'India',
         billing_email: payload.email,
-        billing_phone: payload.phone,
+        billing_phone: sanitizedPhone,
         shipping_is_billing: true,
         order_items: payload.items.map((i) => ({
           name: i.name,
@@ -436,6 +450,8 @@ export async function createShiprocketOrder(
           selling_price: i.sellingPrice,
         })),
         payment_method: payload.paymentMethod,
+        shipping_charges: payload.shippingCharge || 0,
+        total_discount: payload.discount || 0,
         sub_total: payload.subtotal,
         length: 25,
         breadth: 20,
@@ -450,25 +466,62 @@ export async function createShiprocketOrder(
 
       if (res.ok) {
         const data = await res.json();
+        let awbCode = data.awb_code || '';
+        let courierName = data.courier_name || '';
+
+        // Auto-assign AWB if shipment_id is returned without AWB (SHIP-04)
+        if (!awbCode && data.shipment_id) {
+          try {
+            const svc = await checkPincodeServiceability(sanitizedPincode);
+            const courierId = svc.recommendedCourier?.courierCompanyId;
+            if (courierId) {
+              const awbRes = await assignAWB(Number(data.shipment_id), courierId);
+              if (awbRes.success && awbRes.awbCode) {
+                awbCode = awbRes.awbCode;
+                courierName = awbRes.courierName || svc.recommendedCourier?.courierName || courierName;
+              }
+            }
+          } catch (awbErr) {
+            console.warn('[Shiprocket] Auto AWB assignment skipped/pending:', awbErr);
+          }
+        }
+
         return {
           success: true,
           orderId: data.order_id,
           shipmentId: data.shipment_id,
-          awbCode: data.awb_code || '',
-          courierName: data.courier_name || '',
+          awbCode,
+          courierName,
           status: data.status || 'NEW',
           labelUrl: data.label_url,
         };
       }
 
       const errText = await res.text();
-      console.error('[Shiprocket] Order creation failed:', errText);
+      let parsedMessage = `Shiprocket rejected order (${res.status})`;
+      try {
+        const errJson = JSON.parse(errText);
+        parsedMessage = errJson.message || errJson.errors?.join?.(', ') || parsedMessage;
+      } catch {
+        if (errText) parsedMessage = errText.slice(0, 200);
+      }
+      console.error('[Shiprocket] Order creation failed:', parsedMessage);
+      return { success: false, error: parsedMessage };
     } catch (err) {
-      console.warn('[Shiprocket] Order creation network error, using mock:', err);
+      const msg = err instanceof Error ? err.message : 'Shiprocket network error';
+      console.error('[Shiprocket] Order creation error:', msg);
+      return { success: false, error: msg };
     }
   }
 
-  // ── Mock Fallback ──
+  // Only allow mock mode when credentials are intentionally unset in non-production (SHIP-01)
+  if (process.env.NODE_ENV === 'production') {
+    return {
+      success: false,
+      error: 'Shiprocket credentials are not configured in production.',
+    };
+  }
+
   const mockOrderId = Math.floor(10000000 + Math.random() * 90000000);
   return {
     success: true,

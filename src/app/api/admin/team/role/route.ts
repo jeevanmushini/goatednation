@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { verifyJwt } from '../../../../../lib/auth/jwt';
+import { requireAdmin } from '../../../../../lib/auth/adminAuth';
 import { findUserByEmail, updateUserRole } from '../../../../../lib/auth/userDb';
 import { UserRole } from '../../../../../types/auth';
 
@@ -7,25 +7,9 @@ const PRIMARY_ADMIN_EMAIL = 'admin@goatednation.com';
 
 export async function PATCH(req: NextRequest) {
   try {
-    // 1. Enforce strict Admin authentication
-    const authCookie = req.cookies.get('auth_token')?.value;
-    const authHeader = req.headers.get('authorization')?.replace('Bearer ', '');
-    const token = authCookie || authHeader;
-
-    if (!token) {
-      return NextResponse.json(
-        { success: false, error: 'Unauthorized. Authentication required.' },
-        { status: 401 }
-      );
-    }
-
-    const caller = verifyJwt(token);
-    if (!caller || caller.role !== 'ADMIN') {
-      return NextResponse.json(
-        { success: false, error: 'Forbidden. Administrator clearance required.' },
-        { status: 403 }
-      );
-    }
+    const auth = await requireAdmin(req);
+    if (!auth.authorized) return auth.response;
+    const caller = auth.payload;
 
     // 2. Parse request payload
     const body = await req.json();
