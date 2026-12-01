@@ -24,7 +24,11 @@ export default async function Home() {
       {/* Main Content Sections */}
       <main className="flex-1">
         {/* 3. Hero Section 1: Brutalist Studio with Overhead Neon Ring Light & 3D Fanned Bottoms */}
-        <ZeninHeroFloatingPants initialBottoms={cmsData.heroBottoms} />
+        <ZeninHeroFloatingPants
+          initialBottoms={cmsData.heroBottoms}
+          initialBackgroundImage={cmsData.settings?.heroBackgroundImage}
+          initialProducts={cmsData.products}
+        />
 
         {/* 4. Section 2: NEW ARRIVAL / 新品上市 4-Column Grid with Dual-Image Hover & Red Badges */}
         <ZeninNewArrivals initialProducts={cmsData.products} />

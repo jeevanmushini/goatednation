@@ -337,7 +337,11 @@ export default function AdminProductsPage() {
 
       {/* Add / Edit Modal */}
       {isModalOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-sm p-4 overflow-y-auto">
+        <div
+          onDragOver={(e) => e.preventDefault()}
+          onDrop={(e) => e.preventDefault()}
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-sm p-4 overflow-y-auto"
+        >
           <div className="relative w-full max-w-2xl bg-white border border-[#EAEAEA] rounded-2xl shadow-2xl p-6 my-8">
             <div className="flex items-center justify-between pb-4 border-b border-[#EAEAEA] mb-4">
               <h3 className="font-bold text-base text-black font-mono uppercase">

@@ -8,6 +8,7 @@ import { ArrowRight, ChevronLeft, ChevronRight } from 'lucide-react';
 import { useCmsStore } from '../../lib/cms/cmsStore';
 import { INITIAL_HERO_BOTTOMS } from '../../lib/cms/initialCmsData';
 import { CmsHeroBottomItem } from '../../types/cms';
+import { Product } from '../../types/product';
 
 interface BottomHeroItem {
   id: string;
@@ -18,6 +19,54 @@ interface BottomHeroItem {
 
 interface ZeninHeroFloatingPantsProps {
   initialBottoms?: CmsHeroBottomItem[];
+  initialBackgroundImage?: string;
+  initialProducts?: Product[];
+}
+
+function resolveSilhouetteLink(
+  rawLink: string | undefined,
+  itemName: string,
+  itemImage: string,
+  products: Product[]
+): string {
+  const cleanLink = (rawLink || '').trim();
+  if (cleanLink.startsWith('/products/')) return cleanLink;
+
+  if (products.length > 0) {
+    // 1. Direct match by shared image URL
+    if (itemImage) {
+      const byImage = products.find((p) => (p.images || []).includes(itemImage));
+      if (byImage) return `/products/${byImage.slug}`;
+    }
+
+    // 2. Match by silhouette name keyword (e.g. "white", "grey", "black", "berserk")
+    const tokens = (itemName || '')
+      .toLowerCase()
+      .replace(/[^a-z0-9\s]/g, ' ')
+      .split(/\s+/)
+      .filter((t) => t.length >= 3 && t !== 'new' && t !== 'silhouette' && t !== 'drop' && t !== 'custom');
+
+    if (tokens.length > 0) {
+      let best: Product | null = null;
+      let bestScore = 0;
+      for (const p of products) {
+        const hay = `${p.title} ${p.slug} ${p.anime} ${p.category}`.toLowerCase();
+        let score = 0;
+        for (const tok of tokens) {
+          if (hay.includes(tok)) score++;
+        }
+        if (score > bestScore) {
+          bestScore = score;
+          best = p;
+        }
+      }
+      if (best && bestScore > 0) {
+        return `/products/${best.slug}`;
+      }
+    }
+  }
+
+  return cleanLink || '/collections';
 }
 
 const FALLBACK_HERO_BOTTOMS: BottomHeroItem[] = INITIAL_HERO_BOTTOMS.map((b, idx) => ({
@@ -46,9 +95,15 @@ const MOBILE_POSITIONS: Record<number, { x: number; y: number; scale: number; ro
   [2]: { x: 84, y: 22, scale: 0.58, rotate: 12, zIndex: 10, opacity: 0.25 },
 };
 
-export const ZeninHeroFloatingPants: React.FC<ZeninHeroFloatingPantsProps> = ({ initialBottoms }) => {
+export const ZeninHeroFloatingPants: React.FC<ZeninHeroFloatingPantsProps> = ({
+  initialBottoms,
+  initialBackgroundImage,
+  initialProducts,
+}) => {
   const isDraft = useCmsStore((state) => state.isDraft);
   const cmsBottoms = useCmsStore((state) => state.heroBottoms);
+  const cmsProducts = useCmsStore((state) => state.products);
+  const cmsBgImage = useCmsStore((state) => state.settings?.heroBackgroundImage);
   const [dragOffsetPx, setDragOffsetPx] = useState(0);
   const [isDragging, setIsDragging] = useState(false);
   const [isMobile, setIsMobile] = useState(false);
@@ -73,6 +128,21 @@ export const ZeninHeroFloatingPants: React.FC<ZeninHeroFloatingPantsProps> = ({ 
   // 1. In active draft editing mode (admin panel), use cmsBottoms.
   // 2. On storefront with initialBottoms from SSR, use initialBottoms (guarantees ZERO flicker/glitch on refresh).
   // 3. Fallback to cmsBottoms or FALLBACK_HERO_BOTTOMS.
+  const stageBackgroundImage = isDraft
+    ? cmsBgImage || ''
+    : cmsBgImage || initialBackgroundImage || '';
+
+  const availableProducts = useMemo(() => {
+    const map = new Map<string, Product>();
+    for (const p of initialProducts || []) {
+      if (p?.id) map.set(p.id, p);
+    }
+    for (const p of cmsProducts || []) {
+      if (p?.id) map.set(p.id, p);
+    }
+    return Array.from(map.values());
+  }, [initialProducts, cmsProducts]);
+
   const items: BottomHeroItem[] = useMemo(() => {
     const rawList =
       (isDraft && cmsBottoms && cmsBottoms.length > 0)
@@ -85,14 +155,16 @@ export const ZeninHeroFloatingPants: React.FC<ZeninHeroFloatingPantsProps> = ({ 
 
     return rawList.map((cmsItem, idx) => {
       const fb = FALLBACK_HERO_BOTTOMS[idx] || FALLBACK_HERO_BOTTOMS[0];
+      const name = cmsItem.name || fb.name;
+      const image = cmsItem.image && cmsItem.image.trim() !== '' ? cmsItem.image : fb.image;
       return {
         id: cmsItem.id || fb.id || `b-${idx + 1}`,
-        name: cmsItem.name || fb.name,
-        image: cmsItem.image && cmsItem.image.trim() !== '' ? cmsItem.image : fb.image,
-        link: cmsItem.link || fb.link || '/collections',
+        name,
+        image,
+        link: resolveSilhouetteLink(cmsItem.link || fb.link, name, image, availableProducts),
       };
     });
-  }, [initialBottoms, cmsBottoms, isDraft]);
+  }, [initialBottoms, cmsBottoms, isDraft, availableProducts]);
 
   const total = items.length;
 
@@ -261,6 +333,22 @@ export const ZeninHeroFloatingPants: React.FC<ZeninHeroFloatingPantsProps> = ({ 
         isDragging ? 'cursor-grabbing' : 'cursor-grab'
       }`}
     >
+      {/* Optional Admin-Configured Background Image */}
+      {stageBackgroundImage && (
+        <div className="absolute inset-0 z-0 pointer-events-none">
+          <Image
+            src={stageBackgroundImage}
+            alt="Silhouettes Stage Background"
+            fill
+            priority
+            sizes="100vw"
+            unoptimized={!stageBackgroundImage.startsWith('/images/')}
+            className="object-cover object-center"
+          />
+          <div className="absolute inset-0 bg-white/30" />
+        </div>
+      )}
+
       {/* 1. Centered Clean Top Label */}
       <div className="relative z-20 text-center pt-2 sm:pt-4 flex flex-col items-center">
         <span className="text-[10px] sm:text-[11px] font-mono tracking-[0.35em] text-[#777777] uppercase select-none">
@@ -339,24 +427,13 @@ export const ZeninHeroFloatingPants: React.FC<ZeninHeroFloatingPantsProps> = ({ 
                 className={`absolute -translate-x-1/2 -translate-y-1/2 ${
                   isOuter ? 'pointer-events-none' : 'pointer-events-auto'
                 }`}
-                onClick={() => {
-                  if (hasMoved.current) return;
-                  if (!isCenter) {
-                    setActiveIndex(idx);
-                  }
-                }}
               >
                 <Link
                   href={item.link}
-                  className="block group relative"
+                  className="block group relative cursor-pointer"
                   onClick={(e) => {
                     if (hasMoved.current) {
                       e.preventDefault();
-                      return;
-                    }
-                    if (!isCenter) {
-                      e.preventDefault();
-                      setActiveIndex(idx);
                     }
                   }}
                   draggable={false}

@@ -28,6 +28,8 @@ export default function AdminHomepageCmsPage() {
     banners,
     brandStory,
     newsletter,
+    settings,
+    products,
     heroBottoms,
     stackCards,
     editorialBanner,
@@ -38,6 +40,7 @@ export default function AdminHomepageCmsPage() {
     updateBanner,
     updateBrandStory,
     updateNewsletter,
+    updateSettings,
     updateHeroBottom,
     addHeroBottom,
     deleteHeroBottom,
@@ -377,18 +380,72 @@ export default function AdminHomepageCmsPage() {
                 </div>
 
                 <div>
+                  <label className="block text-xs font-mono text-[#666666] mb-1">
+                    Quick Link to Store Product
+                  </label>
+                  <select
+                    value={
+                      products.some((p) => `/products/${p.slug}` === currentBottom.link)
+                        ? currentBottom.link
+                        : ''
+                    }
+                    onChange={(e) => {
+                      if (e.target.value) {
+                        updateHeroBottom(currentBottom.id, { link: e.target.value });
+                      }
+                    }}
+                    className="w-full bg-[#FAFAFA] border border-[#D5D5D5] rounded px-3 py-2 text-xs text-black outline-none focus:border-black font-mono mb-3"
+                  >
+                    <option value="">-- Choose a product to link directly --</option>
+                    {products.map((p) => (
+                      <option key={p.id} value={`/products/${p.slug}`}>
+                        {p.title} (/products/{p.slug})
+                      </option>
+                    ))}
+                  </select>
+
                   <label className="block text-xs font-mono text-[#666666] mb-1">Link / Destination URL</label>
                   <input
                     type="text"
                     value={currentBottom.link || ''}
                     onChange={(e) => updateHeroBottom(currentBottom.id, { link: e.target.value })}
-                    placeholder="/collections/hoodie"
+                    placeholder="/products/product-slug"
                     className="w-full bg-[#FAFAFA] border border-[#D5D5D5] rounded px-3 py-2 text-xs text-black outline-none focus:border-black font-mono"
                   />
-                  <p className="text-[10px] font-mono text-[#AAAAAA] mt-1">e.g. /collections/hoodie · /collections/jacket · /products/slug</p>
+                  <p className="text-[10px] font-mono text-[#AAAAAA] mt-1">e.g. /products/white-zenin-hoodie-... · /collections/hoodies</p>
                 </div>
               </div>
             )}
+
+            {/* Background Image for the Levitating Silhouettes Section */}
+            <div className="p-6 rounded-lg bg-white border border-[#EAEAEA] shadow-sm space-y-4">
+              <div className="flex items-center justify-between pb-3 border-b border-[#EAEAEA]">
+                <div>
+                  <h3 className="font-mono font-bold text-xs sm:text-sm text-black uppercase">
+                    Levitating Silhouettes Background Image
+                  </h3>
+                  <p className="text-[10px] font-mono text-[#777777] mt-0.5">
+                    Apply a custom studio backdrop behind the floating products on the homepage.
+                  </p>
+                </div>
+                {settings?.heroBackgroundImage && (
+                  <button
+                    type="button"
+                    onClick={() => updateSettings({ heroBackgroundImage: '' })}
+                    className="px-2.5 py-1 rounded border border-[#D5D5D5] hover:border-black text-[10px] font-mono font-bold uppercase text-black cursor-pointer"
+                  >
+                    Use Plain White
+                  </button>
+                )}
+              </div>
+
+              <ImageInputWithUpload
+                label="Stage Background Image"
+                value={settings?.heroBackgroundImage || ''}
+                onChange={(val) => updateSettings({ heroBackgroundImage: val })}
+                category="banners"
+              />
+            </div>
           </div>
         </div>
       )}

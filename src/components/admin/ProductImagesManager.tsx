@@ -27,9 +27,33 @@ interface ProductImagesManagerProps {
   category?: MediaCategory;
 }
 
+const IMAGE_EXT_REGEX = /\.(png|jpe?g|webp|avif|gif|svg)$/i;
+
+function extractImageFiles(dataTransfer: DataTransfer): File[] {
+  const collected: File[] = [];
+  if (dataTransfer.files && dataTransfer.files.length > 0) {
+    for (const f of Array.from(dataTransfer.files)) {
+      if (f.type.startsWith('image/') || IMAGE_EXT_REGEX.test(f.name)) {
+        collected.push(f);
+      }
+    }
+  } else if (dataTransfer.items && dataTransfer.items.length > 0) {
+    for (const item of Array.from(dataTransfer.items)) {
+      if (item.kind === 'file') {
+        const f = item.getAsFile();
+        if (f && (f.type.startsWith('image/') || IMAGE_EXT_REGEX.test(f.name))) {
+          collected.push(f);
+        }
+      }
+    }
+  }
+  return collected;
+}
+
 /**
  * Ordered multi-image uploader & organizer for admin products:
  * Slot #1 is Primary Cover; slots #2+ act as hover/gallery images on product cards and pages.
+ * Supports dragging multiple files onto any part of the gallery or dropzone at once.
  */
 export default function ProductImagesManager({
   images,
@@ -45,42 +69,82 @@ export default function ProductImagesManager({
   const [uploadError, setUploadError] = useState<string | null>(null);
   const [isDragging, setIsDragging] = useState(false);
 
+  const dragDepthRef = useRef(0);
   const fileInputRef = useRef<HTMLInputElement>(null);
 
-  const handleFilesUpload = async (fileList: FileList | File[]) => {
-    const files = Array.from(fileList).filter((f) => f.type.startsWith('image/'));
+  const handleFilesUpload = async (inputFiles: FileList | File[]) => {
+    const files = Array.from(inputFiles).filter(
+      (f) => f.type.startsWith('image/') || IMAGE_EXT_REGEX.test(f.name)
+    );
     if (files.length === 0) {
-      setUploadError('Please select valid image files (PNG, JPG, WebP, AVIF, GIF).');
+      setUploadError('Please drop or select valid image files (PNG, JPG, WebP, AVIF, GIF).');
       return;
     }
 
     setIsUploading(true);
     setUploadError(null);
-    const newlyUploaded: string[] = [];
+    setUploadStatus(`Uploading ${files.length} image${files.length === 1 ? '' : 's'}...`);
 
     try {
-      for (let i = 0; i < files.length; i++) {
-        const file = files[i];
-        setUploadStatus(`Uploading ${i + 1} of ${files.length}...`);
-        const res = await uploadAdminImageFile(file, category);
-        addMedia({
-          name: res.name,
-          url: res.url,
-          category,
-          size: res.sizeLabel,
-        });
-        newlyUploaded.push(res.url);
-      }
+      const results = await Promise.all(
+        files.map(async (file) => {
+          const res = await uploadAdminImageFile(file, category);
+          addMedia({
+            name: res.name,
+            url: res.url,
+            category,
+            size: res.sizeLabel,
+          });
+          return res.url;
+        })
+      );
 
-      if (newlyUploaded.length > 0) {
-        const merged = Array.from(new Set([...images, ...newlyUploaded]));
-        onChange(merged);
+      if (results.length > 0) {
+        onChange(Array.from(new Set([...images, ...results])));
       }
     } catch (err) {
-      setUploadError(err instanceof Error ? err.message : 'Failed to upload image(s)');
+      setUploadError(err instanceof Error ? err.message : 'Failed to upload one or more images.');
     } finally {
       setIsUploading(false);
       setUploadStatus('');
+    }
+  };
+
+  const handleDragEnter = (e: React.DragEvent) => {
+    e.preventDefault();
+    e.stopPropagation();
+    dragDepthRef.current += 1;
+    setIsDragging(true);
+  };
+
+  const handleDragOver = (e: React.DragEvent) => {
+    e.preventDefault();
+    e.stopPropagation();
+    if (e.dataTransfer) {
+      e.dataTransfer.dropEffect = 'copy';
+    }
+    if (!isDragging) setIsDragging(true);
+  };
+
+  const handleDragLeave = (e: React.DragEvent) => {
+    e.preventDefault();
+    e.stopPropagation();
+    dragDepthRef.current = Math.max(0, dragDepthRef.current - 1);
+    if (dragDepthRef.current === 0) {
+      setIsDragging(false);
+    }
+  };
+
+  const handleDrop = (e: React.DragEvent) => {
+    e.preventDefault();
+    e.stopPropagation();
+    dragDepthRef.current = 0;
+    setIsDragging(false);
+    const files = extractImageFiles(e.dataTransfer);
+    if (files.length > 0) {
+      void handleFilesUpload(files);
+    } else {
+      setUploadError('No supported image files found in the dropped selection.');
     }
   };
 
@@ -119,14 +183,24 @@ export default function ProductImagesManager({
   };
 
   return (
-    <div className="space-y-3">
+    <div
+      onDragEnter={handleDragEnter}
+      onDragOver={handleDragOver}
+      onDragLeave={handleDragLeave}
+      onDrop={handleDrop}
+      className={`space-y-3 rounded-xl p-3 border transition-all ${
+        isDragging
+          ? 'border-2 border-black bg-black/5'
+          : 'border-[#EAEAEA] bg-[#FCFCFC]'
+      }`}
+    >
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
         <div>
           <label className="text-xs font-mono text-[#555555] uppercase tracking-wider font-semibold">
             Product Images &amp; Hover Gallery ({images.length}) <span className="text-[#FF4D00]">*</span>
           </label>
           <p className="text-[10px] font-mono text-[#777777]">
-            Image #1 is the main cover. Images #2+ cycle on product hover &amp; appear in the product gallery.
+            Image #1 is primary cover. Images #2+ cycle on card hover &amp; appear in the product gallery.
           </p>
         </div>
 
@@ -140,7 +214,7 @@ export default function ProductImagesManager({
             }`}
           >
             <Upload className="w-3 h-3" />
-            <span>Upload Files</span>
+            <span>Upload / Drop</span>
           </button>
           <button
             type="button"
@@ -165,82 +239,7 @@ export default function ProductImagesManager({
         </div>
       </div>
 
-      {/* Selected Ordered Gallery Strip */}
-      {images.length > 0 && (
-        <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 gap-2.5">
-          {images.map((src, idx) => (
-            <div
-              key={`${src}-${idx}`}
-              className={`group relative rounded-xl overflow-hidden bg-[#FAFAFA] border ${
-                idx === 0 ? 'border-2 border-black' : 'border-[#E5E5E5]'
-              }`}
-            >
-              <div className="relative aspect-[3/4] w-full bg-[#F0F0F0]">
-                <Image
-                  src={src}
-                  alt={`Product photo ${idx + 1}`}
-                  fill
-                  sizes="140px"
-                  unoptimized={
-                    src.startsWith('data:') ||
-                    src.startsWith('/uploads/') ||
-                    !src.startsWith('/images/')
-                  }
-                  className="object-cover"
-                />
-                {/* Slot Badge */}
-                <span
-                  className={`absolute top-1.5 left-1.5 px-1.5 py-0.5 rounded text-[9px] font-mono font-bold uppercase ${
-                    idx === 0
-                      ? 'bg-black text-white'
-                      : 'bg-white/95 text-black border border-[#D5D5D5]'
-                  }`}
-                >
-                  {idx === 0 ? 'Primary #1' : `Hover #${idx + 1}`}
-                </span>
-                {/* Remove */}
-                <button
-                  type="button"
-                  onClick={() => removeImage(idx)}
-                  title="Remove image"
-                  className="absolute top-1.5 right-1.5 p-1 rounded-full bg-white/90 hover:bg-[#DC2626] text-black hover:text-white transition-colors shadow-xs cursor-pointer"
-                >
-                  <X className="w-3 h-3" />
-                </button>
-              </div>
-
-              {/* Clean Footer (no raw Cloudinary URL exposed) & Reorder Controls */}
-              <div className="p-1.5 flex items-center justify-between gap-1 bg-white border-t border-[#EEEEEE]">
-                <span className="text-[9px] font-mono text-[#666666] truncate flex-1">
-                  {formatMediaDisplayLabel(src)}
-                </span>
-                <div className="flex items-center gap-0.5 shrink-0">
-                  <button
-                    type="button"
-                    disabled={idx === 0}
-                    onClick={() => moveImage(idx, -1)}
-                    title="Move earlier"
-                    className="p-0.5 rounded hover:bg-[#F0F0F0] text-black disabled:opacity-25 cursor-pointer"
-                  >
-                    <ChevronLeft className="w-3.5 h-3.5" />
-                  </button>
-                  <button
-                    type="button"
-                    disabled={idx === images.length - 1}
-                    onClick={() => moveImage(idx, 1)}
-                    title="Move later"
-                    className="p-0.5 rounded hover:bg-[#F0F0F0] text-black disabled:opacity-25 cursor-pointer"
-                  >
-                    <ChevronRight className="w-3.5 h-3.5" />
-                  </button>
-                </div>
-              </div>
-            </div>
-          ))}
-        </div>
-      )}
-
-      {/* Mode: MULTI-FILE UPLOAD */}
+      {/* Mode: MULTI-FILE DRAG & DROP / PICKER (always visible at top of section) */}
       {mode === 'upload' && (
         <div>
           <input
@@ -258,44 +257,31 @@ export default function ProductImagesManager({
           />
 
           <div
-            onDragOver={(e) => {
-              e.preventDefault();
-              setIsDragging(true);
-            }}
-            onDragLeave={(e) => {
-              e.preventDefault();
-              setIsDragging(false);
-            }}
-            onDrop={(e) => {
-              e.preventDefault();
-              setIsDragging(false);
-              if (e.dataTransfer.files?.length) {
-                void handleFilesUpload(e.dataTransfer.files);
-              }
-            }}
             onClick={() => fileInputRef.current?.click()}
-            className={`border border-dashed rounded-xl p-4 flex flex-col items-center justify-center cursor-pointer transition-all ${
+            className={`border-2 border-dashed rounded-xl p-4 flex flex-col items-center justify-center cursor-pointer transition-all ${
               isDragging
-                ? 'border-black bg-black/5'
+                ? 'border-black bg-black text-white'
                 : 'border-[#CCCCCC] hover:border-black bg-white hover:bg-[#FAFAFA]'
             }`}
           >
             {isUploading ? (
               <div className="flex items-center space-x-2 py-2">
-                <Loader2 className="w-4 h-4 text-black animate-spin" />
-                <span className="text-xs font-mono text-black font-medium">{uploadStatus}</span>
+                <Loader2 className={`w-4 h-4 animate-spin ${isDragging ? 'text-white' : 'text-black'}`} />
+                <span className="text-xs font-mono font-medium">{uploadStatus}</span>
               </div>
             ) : (
               <div className="flex items-center space-x-3 py-1">
-                <div className="p-2 rounded-lg bg-[#F0F0F0] text-black">
+                <div className={`p-2 rounded-lg ${isDragging ? 'bg-white/20 text-white' : 'bg-[#F0F0F0] text-black'}`}>
                   <Upload className="w-4 h-4" />
                 </div>
                 <div className="text-left">
-                  <div className="text-xs font-bold text-black font-mono">
-                    Upload one or multiple images from your computer
+                  <div className={`text-xs font-bold font-mono ${isDragging ? 'text-white' : 'text-black'}`}>
+                    {isDragging
+                      ? 'Drop multiple images here to upload'
+                      : 'Drag multiple image files here or click to browse'}
                   </div>
-                  <div className="text-[10px] text-[#777777] font-mono">
-                    Select multiple PNG, JPG, WebP, or AVIF files at once &bull; Max 10MB each
+                  <div className={`text-[10px] font-mono ${isDragging ? 'text-white/80' : 'text-[#777777]'}`}>
+                    Supports selecting &amp; dragging multiple PNG, JPG, WebP, AVIF files at once &bull; Max 10MB each
                   </div>
                 </div>
               </div>
@@ -309,7 +295,7 @@ export default function ProductImagesManager({
         <div className="p-3 bg-white border border-[#E5E5E5] rounded-xl max-h-52 overflow-y-auto">
           {media.length === 0 ? (
             <div className="text-center py-4 text-xs font-mono text-[#888888]">
-              No media in library yet. Switch to Upload Files to add images.
+              No media in library yet. Switch to Upload / Drop to add images.
             </div>
           ) : (
             <div className="grid grid-cols-4 sm:grid-cols-6 gap-2">
@@ -374,6 +360,81 @@ export default function ProductImagesManager({
             <Plus className="w-3.5 h-3.5" />
             <span>Add</span>
           </button>
+        </div>
+      )}
+
+      {/* Selected Ordered Gallery Strip */}
+      {images.length > 0 && (
+        <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 gap-2.5 pt-1">
+          {images.map((src, idx) => (
+            <div
+              key={`${src}-${idx}`}
+              className={`group relative rounded-xl overflow-hidden bg-white border ${
+                idx === 0 ? 'border-2 border-black' : 'border-[#E5E5E5]'
+              }`}
+            >
+              <div className="relative aspect-[3/4] w-full bg-[#F0F0F0]">
+                <Image
+                  src={src}
+                  alt={`Product photo ${idx + 1}`}
+                  fill
+                  sizes="140px"
+                  unoptimized={
+                    src.startsWith('data:') ||
+                    src.startsWith('/uploads/') ||
+                    !src.startsWith('/images/')
+                  }
+                  className="object-cover"
+                />
+                {/* Slot Badge */}
+                <span
+                  className={`absolute top-1.5 left-1.5 px-1.5 py-0.5 rounded text-[9px] font-mono font-bold uppercase ${
+                    idx === 0
+                      ? 'bg-black text-white'
+                      : 'bg-white/95 text-black border border-[#D5D5D5]'
+                  }`}
+                >
+                  {idx === 0 ? 'Primary #1' : `Hover #${idx + 1}`}
+                </span>
+                {/* Remove */}
+                <button
+                  type="button"
+                  onClick={() => removeImage(idx)}
+                  title="Remove image"
+                  className="absolute top-1.5 right-1.5 p-1 rounded-full bg-white/90 hover:bg-[#DC2626] text-black hover:text-white transition-colors shadow-xs cursor-pointer"
+                >
+                  <X className="w-3 h-3" />
+                </button>
+              </div>
+
+              {/* Clean Footer & Reorder Controls */}
+              <div className="p-1.5 flex items-center justify-between gap-1 bg-white border-t border-[#EEEEEE]">
+                <span className="text-[9px] font-mono text-[#666666] truncate flex-1">
+                  {formatMediaDisplayLabel(src)}
+                </span>
+                <div className="flex items-center gap-0.5 shrink-0">
+                  <button
+                    type="button"
+                    disabled={idx === 0}
+                    onClick={() => moveImage(idx, -1)}
+                    title="Move earlier"
+                    className="p-0.5 rounded hover:bg-[#F0F0F0] text-black disabled:opacity-25 cursor-pointer"
+                  >
+                    <ChevronLeft className="w-3.5 h-3.5" />
+                  </button>
+                  <button
+                    type="button"
+                    disabled={idx === images.length - 1}
+                    onClick={() => moveImage(idx, 1)}
+                    title="Move later"
+                    className="p-0.5 rounded hover:bg-[#F0F0F0] text-black disabled:opacity-25 cursor-pointer"
+                  >
+                    <ChevronRight className="w-3.5 h-3.5" />
+                  </button>
+                </div>
+              </div>
+            </div>
+          ))}
         </div>
       )}
 

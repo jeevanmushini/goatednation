@@ -86,6 +86,7 @@ export interface CmsSiteSettings {
   announcementText: string;
   announcementEnabled: boolean;
   freeShippingThreshold: number;
+  heroBackgroundImage?: string;
   supportEmail: string;
   supportPhone: string;
   address: string;
