@@ -14,7 +14,7 @@ export default function AboutPage() {
     },
     {
       q: 'How fast is Shiprocket express delivery?',
-      a: 'All orders placed before 2 PM IST are dispatched same day from our Mumbai hub. Standard metro delivery via Shiprocket takes 2 to 3 business days; non-metro locations take 3 to 5 business days. Real-time AWB tracking is provided immediately via SMS and on our /track page.',
+      a: 'All orders placed before 2 PM IST are dispatched same day from our Bangalore hub. Standard metro delivery via Shiprocket takes 2 to 3 business days; non-metro locations take 3 to 5 business days. Real-time AWB tracking is provided inside your My Orders page.',
     },
     {
       q: 'Which payment options are supported?',

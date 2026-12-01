@@ -616,7 +616,7 @@ export async function getShiprocketOrderById(
  * Track a shipment by AWB code or Order ID using Shiprocket Live API.
  */
 export async function trackShipment(identifier: string): Promise<TrackingResponse> {
-  const cleanId = (identifier || '').trim();
+  const cleanId = (identifier || '').trim().replace(/^#/, '');
 
   // Explicit demo simulation requested for testing UI
   const isExplicitDemo =

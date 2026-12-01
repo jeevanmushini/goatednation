@@ -190,17 +190,6 @@ export const ZeninHeader: React.FC = () => {
               </div>
 
               <Link
-                href="/track"
-                className={`py-1 transition-all ${
-                  pathname === '/track'
-                    ? 'text-black font-bold border-b-2 border-black'
-                    : 'text-[#555555] hover:text-black'
-                }`}
-              >
-                Order Tracking
-              </Link>
-
-              <Link
                 href="/about"
                 className={`py-1 transition-all ${
                   pathname === '/about'
@@ -288,12 +277,12 @@ export const ZeninHeader: React.FC = () => {
                       )}
 
                       <Link
-                        href="/track"
+                        href="/orders"
                         onClick={() => setIsUserMenuOpen(false)}
                         className="flex items-center space-x-2.5 px-4 py-2 text-xs font-mono text-[#333333] hover:bg-[#F5F5F5] hover:text-black transition-colors"
                       >
                         <Truck className="w-3.5 h-3.5" />
-                        <span>Order Tracking</span>
+                        <span>My Orders</span>
                       </Link>
 
                       <Link
@@ -302,7 +291,7 @@ export const ZeninHeader: React.FC = () => {
                         className="flex items-center space-x-2.5 px-4 py-2 text-xs font-mono text-[#333333] hover:bg-[#F5F5F5] hover:text-black transition-colors"
                       >
                         <Settings className="w-3.5 h-3.5" />
-                        <span>Settings & Orders</span>
+                        <span>Profile Settings</span>
                       </Link>
 
                       <Link
@@ -404,13 +393,6 @@ export const ZeninHeader: React.FC = () => {
                 </div>
               </div>
               <Link
-                href="/track"
-                onClick={() => setIsMobileMenuOpen(false)}
-                className="block py-2 text-[#444444] uppercase"
-              >
-                Order Tracking
-              </Link>
-              <Link
                 href="/about"
                 onClick={() => setIsMobileMenuOpen(false)}
                 className="block py-2 text-[#444444] uppercase"
@@ -438,6 +420,20 @@ export const ZeninHeader: React.FC = () => {
                       className="block py-1.5 text-[#555555] hover:text-black"
                     >
                       My Account Profile
+                    </Link>
+                    <Link
+                      href="/orders"
+                      onClick={() => setIsMobileMenuOpen(false)}
+                      className="block py-1.5 text-[#555555] hover:text-black"
+                    >
+                      My Orders
+                    </Link>
+                    <Link
+                      href="/settings"
+                      onClick={() => setIsMobileMenuOpen(false)}
+                      className="block py-1.5 text-[#555555] hover:text-black"
+                    >
+                      Profile Settings
                     </Link>
                     {isAdmin && (
                       <Link

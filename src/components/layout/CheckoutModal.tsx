@@ -686,14 +686,14 @@ export const CheckoutModal: React.FC<CheckoutModalProps> = ({ isOpen, onClose })
                 </div>
               </div>
 
-              {/* Direct Link to Track Shipment */}
+              {/* Direct Link to My Orders & Order Situation Graph */}
               <div className="flex gap-3">
                 <Link
-                  href={`/track?id=${encodeURIComponent(awbCode && awbCode !== 'Pending Assignment' ? awbCode : orderId)}`}
+                  href={`/orders?track=${encodeURIComponent(orderId)}`}
                   onClick={resetAndClose}
                   className="flex-1 py-3 rounded-lg bg-[#1F1F1F] hover:bg-[#2A2A2A] border border-[#333333] text-white font-bold text-xs font-mono flex items-center justify-center space-x-1.5 transition-colors"
                 >
-                  <span>Track on Shiprocket</span>
+                  <span>Track in My Orders</span>
                   <ExternalLink className="w-3.5 h-3.5 text-[#00E5FF]" />
                 </Link>
 
