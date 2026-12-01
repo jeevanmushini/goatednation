@@ -39,9 +39,9 @@ export async function POST(req: NextRequest) {
 
     // Auto-priority classification based on specification table
     let priority: TicketPriority = 'MEDIUM';
-    if (category === 'PAYMENT_ISSUE') {
+    if (category === 'PAYMENT_ISSUE' || category === 'CANCEL_ORDER') {
       priority = 'URGENT';
-    } else if (category === 'DEFECT_DAMAGE' || category === 'WEBSITE_BUG') {
+    } else if (category === 'DEFECT_DAMAGE' || category === 'RETURN_REFUND' || category === 'WEBSITE_BUG') {
       priority = 'HIGH';
     } else if (category === 'BULK_GENERAL') {
       priority = 'LOW';

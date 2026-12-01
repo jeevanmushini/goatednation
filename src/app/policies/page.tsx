@@ -34,9 +34,9 @@ const POLICY_CARDS = [
   },
   {
     href: '/policies/refund-and-exchange',
-    title: 'Return, Sizing Exchange & Refund Policy',
+    title: 'Return, Cancellation & Refund Policy',
     statute: 'Consumer Protection Rules 2020 (Rule 4(11))',
-    summary: '7-day sizing exchange SLA via Shiprocket Express Returns and Razorpay refund timelines.',
+    summary: '7-day easy returns & size exchanges, pre-delivery cancellations, free doorstep pickup, and Prepaid/COD refund timelines.',
     icon: RotateCcw,
   },
   {

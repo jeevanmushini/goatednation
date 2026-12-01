@@ -1100,6 +1100,7 @@ export async function getOrderByIdFromNeon(
   totalAmount?: number;
   discountAmount?: number;
   couponCode?: string;
+  deliveredAt?: string;
   createdAt?: string;
 } | null> {
   const findLocal = () =>
@@ -1131,6 +1132,7 @@ export async function getOrderByIdFromNeon(
         total_amount as "totalAmount",
         discount_amount as "discountAmount",
         coupon_code as "couponCode",
+        delivered_at as "deliveredAt",
         created_at as "createdAt"
       FROM app_orders
       WHERE id = ${orderIdOrAwb} 
@@ -1154,6 +1156,7 @@ export async function getOrderByIdFromNeon(
         totalAmount: Number(r.totalAmount || 0),
         discountAmount: Number(r.discountAmount || 0),
         couponCode: r.couponCode ? String(r.couponCode) : undefined,
+        deliveredAt: r.deliveredAt ? new Date(r.deliveredAt as string).toISOString() : undefined,
         createdAt: r.createdAt ? new Date(r.createdAt as string).toISOString() : undefined,
       };
     }
@@ -1202,10 +1205,10 @@ function isOrderPaymentSettled(order: {
   const paymentMethod = String(order.shippingAddress?.paymentMethod || '').toUpperCase();
   // COD orders only count as paid & gross revenue once delivered (cash collected)
   if (paymentMethod === 'COD') {
-    return statusUpper === 'DELIVERED';
+    return statusUpper === 'DELIVERED' || statusUpper === 'RETURN_REQUESTED';
   }
 
-  return statusUpper === 'PAID' || statusUpper === 'DELIVERED';
+  return statusUpper === 'PAID' || statusUpper === 'DELIVERED' || statusUpper === 'RETURN_REQUESTED';
 }
 
 export async function getAllOrdersFromNeon(options?: {
@@ -1302,6 +1305,7 @@ export async function getAllOrdersFromNeon(options?: {
         total_amount as "totalAmount",
         discount_amount as "discountAmount",
         coupon_code as "couponCode",
+        delivered_at as "deliveredAt",
         created_at as "createdAt"
       FROM app_orders
       WHERE TRUE
@@ -1851,6 +1855,7 @@ export async function getUserOrdersFromNeon(email: string): Promise<Array<{
   items: unknown[];
   shippingAddress: Record<string, unknown>;
   totalAmount: number;
+  deliveredAt?: string;
   createdAt: string;
 }>> {
   const sql = getDb();
@@ -1872,6 +1877,7 @@ export async function getUserOrdersFromNeon(email: string): Promise<Array<{
         items,
         shipping_address as "shippingAddress",
         total_amount as "totalAmount",
+        delivered_at as "deliveredAt",
         created_at as "createdAt"
       FROM app_orders
       WHERE LOWER(user_email) = ${normalized}
@@ -1889,6 +1895,7 @@ export async function getUserOrdersFromNeon(email: string): Promise<Array<{
       items: parseJsonField<unknown[]>(r.items, []),
       shippingAddress: parseJsonField<Record<string, unknown>>(r.shippingAddress, {}),
       totalAmount: Number(r.totalAmount || 0),
+      deliveredAt: r.deliveredAt ? new Date(r.deliveredAt as string).toISOString() : undefined,
       createdAt: r.createdAt ? new Date(r.createdAt as string).toISOString() : new Date().toISOString(),
     }));
   } catch (error) {
@@ -2216,6 +2223,7 @@ export async function getPendingAbandonedCarts(): Promise<
       phone: r.phone ? String(r.phone) : undefined,
       items: parseJsonField<Array<{ id?: string; title: string; price: number; quantity?: number; size?: string; color?: string; image?: string }>>(r.items, []),
       totalAmount: Number(r.totalAmount || 0),
+      deliveredAt: r.deliveredAt ? new Date(r.deliveredAt as string).toISOString() : undefined,
       createdAt: r.createdAt ? new Date(r.createdAt as string).toISOString() : new Date().toISOString(),
     }));
   } catch (error) {

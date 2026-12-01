@@ -1,6 +1,8 @@
 export type TicketCategory =
+  | 'RETURN_REFUND'
   | 'SIZE_EXCHANGE'
   | 'ORDER_STATUS'
+  | 'CANCEL_ORDER'
   | 'DEFECT_DAMAGE'
   | 'PAYMENT_ISSUE'
   | 'WEBSITE_BUG'
