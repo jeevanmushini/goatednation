@@ -908,9 +908,12 @@ export default function AdminShippingPage() {
                     {filteredOrders.map((order) => {
                       const stage = classifyPipelineStage(order);
                       const addr = order.shippingAddress || {};
+                      const methodUpper = (addr.paymentMethod || '').toUpperCase();
                       const isCod =
-                        (addr.paymentMethod || '').toUpperCase() === 'COD' ||
-                        (!order.razorpayPaymentId && order.status !== 'PAID');
+                        methodUpper === 'COD' ||
+                        (methodUpper !== 'PREPAID' &&
+                          !order.razorpayPaymentId &&
+                          order.id.startsWith('AS-'));
                       const totalUnits = (order.items || []).reduce(
                         (s, it) => s + Math.max(1, Number(it.units || it.quantity || 1)),
                         0
@@ -1094,7 +1097,7 @@ export default function AdminShippingPage() {
                                 </button>
                               )}
 
-                              {order.awbCode && !['CANCELLED', 'DELIVERED'].includes(stage) && (
+                              {order.awbCode && !['CANCELLED', 'DELIVERED', 'IN_TRANSIT', 'NDR_RTO'].includes(stage) && (
                                 <>
                                   {order.pickupStatus !== 'SCHEDULED' && (
                                     <button

@@ -138,3 +138,22 @@ export function verifyPassword(password: string, salt: string, hash: string): bo
   return crypto.timingSafeEqual(hashBuffer, computedBuffer);
 }
 
+/**
+ * Signs an abandoned cart ID for secure 1-click recovery links.
+ */
+export function signCartRecoveryToken(cartId: string): string {
+  return crypto
+    .createHmac('sha256', JWT_SECRET)
+    .update(`cart_recovery:${cartId}`)
+    .digest('hex')
+    .slice(0, 32);
+}
+
+export function verifyCartRecoveryToken(cartId: string, token: string): boolean {
+  if (!cartId || !token) return false;
+  const expected = signCartRecoveryToken(cartId);
+  const a = Buffer.from(expected, 'utf8');
+  const b = Buffer.from(token.trim(), 'utf8');
+  return a.length === b.length && crypto.timingSafeEqual(a, b);
+}
+

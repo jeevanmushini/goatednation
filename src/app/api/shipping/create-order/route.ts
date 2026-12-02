@@ -6,6 +6,8 @@ import {
   getOrderByIdFromNeon,
   markCheckoutRecovered,
   incrementCouponUsageInNeon,
+  claimOrderCouponCounted,
+  decrementProductStock,
   getProductsFromNeon,
   getCmsDataFromNeon,
   validateCouponInNeon,
@@ -27,6 +29,19 @@ export async function POST(req: NextRequest) {
     }
 
     const existingOrder = await getOrderByIdFromNeon(payload.orderId);
+
+    // Prevent COD hijacking of an existing Prepaid / Razorpay order
+    if (payload.paymentMethod === 'COD' && existingOrder?.razorpayOrderId) {
+      return NextResponse.json(
+        { success: false, error: 'Cannot convert an existing Razorpay order to COD.' },
+        { status: 409 }
+      );
+    }
+
+    const finalOrderId =
+      payload.paymentMethod === 'COD' && !existingOrder
+        ? `AS-${Date.now().toString(36).toUpperCase()}-${Math.floor(1000 + Math.random() * 9000)}`
+        : payload.orderId;
 
     // SEC-02: For Prepaid orders, require either an existing PAID/CONFIRMED order in DB or Admin auth
     if (payload.paymentMethod === 'Prepaid') {
@@ -84,6 +99,13 @@ export async function POST(req: NextRequest) {
         if (cms?.products) catalog = cms.products;
       }
 
+      if (catalog.length === 0) {
+        return NextResponse.json(
+          { success: false, error: 'Product catalog is temporarily unavailable.' },
+          { status: 503 }
+        );
+      }
+
       if (catalog.length > 0) {
         let computedSubtotal = 0;
         const resolved: ShippingOrderPayload['items'] = [];
@@ -94,19 +116,32 @@ export async function POST(req: NextRequest) {
           const prod = catalog.find(
             (p) => p.id === baseProductId || p.id === item.sku || p.title === item.name
           );
-          if (prod) {
-            const units = Math.max(1, Math.floor(Number(item.units || 1)));
-            computedSubtotal += Number(prod.price) * units;
-            resolved.push({
-              name: prod.title,
-              sku: item.sku || `${prod.id}-STD`,
-              units,
-              sellingPrice: Number(prod.price),
-            });
-          } else {
-            resolved.push(item);
-            computedSubtotal += Number(item.sellingPrice || 0) * Math.max(1, Number(item.units || 1));
+          if (!prod) {
+            return NextResponse.json(
+              { success: false, error: `Invalid product SKU in order: ${item.sku || item.name}` },
+              { status: 400 }
+            );
           }
+          const units = Math.max(1, Math.floor(Number(item.units || 1)));
+          if (prod.stockCount != null && Number(prod.stockCount) < units) {
+            return NextResponse.json(
+              {
+                success: false,
+                error:
+                  Number(prod.stockCount) <= 0
+                    ? `${prod.title} is currently out of stock.`
+                    : `Only ${prod.stockCount} units of ${prod.title} remaining.`,
+              },
+              { status: 400 }
+            );
+          }
+          computedSubtotal += Number(prod.price) * units;
+          resolved.push({
+            name: prod.title,
+            sku: item.sku || `${prod.id}-STD`,
+            units,
+            sellingPrice: Number(prod.price),
+          });
         }
 
         authoritativeItems = resolved;
@@ -135,6 +170,7 @@ export async function POST(req: NextRequest) {
     const specs = computePackageSpecs(authoritativeItems, payload.weight, payload.dimensions);
     const verifiedPayload: ShippingOrderPayload = {
       ...payload,
+      orderId: finalOrderId,
       items: authoritativeItems,
       subtotal: authoritativeSubtotal,
       discount: authoritativeDiscount,
@@ -162,7 +198,7 @@ export async function POST(req: NextRequest) {
 
     // 1. Persist order + full Shiprocket shipment metadata to Neon Postgres (PROD-04 & Sec 13)
     await saveOrderToNeon({
-      id: payload.orderId,
+      id: finalOrderId,
       userEmail: payload.email,
       shiprocketOrderId: shiprocketOrder.orderId ? String(shiprocketOrder.orderId) : undefined,
       shipmentId: shiprocketOrder.shipmentId ? String(shiprocketOrder.shipmentId) : undefined,
@@ -191,16 +227,28 @@ export async function POST(req: NextRequest) {
       console.warn('[Shipping API] Failed to record order in Neon:', err);
     });
 
+    if (payload.paymentMethod === 'COD' && !existingOrder) {
+      await decrementProductStock(
+        authoritativeItems.map((i) => {
+          const baseProductId = i.sku?.includes('-') ? i.sku.split('-').slice(0, -1).join('-') : i.sku;
+          return { productId: baseProductId, quantity: Number(i.units || 1) };
+        })
+      ).catch(() => {});
+    }
+
     if (payload.email) {
       await markCheckoutRecovered(payload.email).catch(() => {});
     }
     if (payload.couponCode && payload.paymentMethod === 'COD') {
-      await incrementCouponUsageInNeon(payload.couponCode).catch(() => {});
+      const claimedCoupon = await claimOrderCouponCounted(finalOrderId).catch(() => false);
+      if (claimedCoupon) {
+        await incrementCouponUsageInNeon(payload.couponCode).catch(() => {});
+      }
     }
 
     // 2. Record shipment event in persistent shipping ledger (BUG-08)
     recordShipmentEvent({
-      orderId: payload.orderId,
+      orderId: finalOrderId,
       awbCode: shiprocketOrder.awbCode || '',
       shipmentId: String(shiprocketOrder.shipmentId || ''),
       status: 'CONFIRMED',
@@ -213,7 +261,7 @@ export async function POST(req: NextRequest) {
       try {
         await sendOrderConfirmationEmail({
           to: payload.email,
-          orderId: payload.orderId,
+          orderId: finalOrderId,
           customerName: payload.customerName || 'Collector',
           items: (authoritativeItems || []).map((i) => ({
             title: i.name,
@@ -241,6 +289,7 @@ export async function POST(req: NextRequest) {
 
     return NextResponse.json({
       success: true,
+      orderId: finalOrderId,
       message: 'Shiprocket shipment created successfully',
       data: shiprocketOrder,
     });

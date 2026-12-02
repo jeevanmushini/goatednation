@@ -64,8 +64,30 @@ export async function POST(req: NextRequest) {
     const timestamp = Date.now();
     const safeFileName = `${timestamp}-${baseName}${ext}`.toLowerCase();
 
-    // --- Prepare buffer and determine storage strategy ---
+    // --- Prepare buffer and verify image magic bytes ---
     const buffer = Buffer.from(await file.arrayBuffer());
+    const hasValidImageSignature = (buf: Buffer): boolean => {
+      if (buf.length < 12) return false;
+      // JPEG: FF D8 FF
+      if (buf[0] === 0xff && buf[1] === 0xd8 && buf[2] === 0xff) return true;
+      // PNG: 89 50 4E 47
+      if (buf[0] === 0x89 && buf[1] === 0x50 && buf[2] === 0x4e && buf[3] === 0x47) return true;
+      // GIF: GIF87a / GIF89a
+      if (buf.subarray(0, 4).toString('ascii') === 'GIF8') return true;
+      // WebP: RIFF....WEBP
+      if (buf.subarray(0, 4).toString('ascii') === 'RIFF' && buf.subarray(8, 12).toString('ascii') === 'WEBP') return true;
+      // AVIF: ....ftypavif / ftypmif1
+      const ftyp = buf.subarray(4, 12).toString('ascii');
+      if (ftyp.startsWith('ftyp') && (ftyp.includes('avif') || ftyp.includes('mif1'))) return true;
+      return false;
+    };
+
+    if (!hasValidImageSignature(buffer)) {
+      return NextResponse.json(
+        { success: false, error: 'Uploaded file does not match a supported image format.' },
+        { status: 422 }
+      );
+    }
     let publicUrl = '';
     let storageProvider = 'local';
 

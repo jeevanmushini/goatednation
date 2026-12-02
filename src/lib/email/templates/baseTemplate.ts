@@ -1,3 +1,12 @@
+export function escapeHtml(value: unknown): string {
+  return String(value ?? '')
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;');
+}
+
 export interface BaseEmailLayoutOptions {
   title: string;
   preheader?: string;
@@ -10,6 +19,8 @@ export interface BaseEmailLayoutOptions {
  */
 export function renderEmailLayout({ title, preheader, content }: BaseEmailLayoutOptions): string {
   const appUrl = process.env.NEXT_PUBLIC_APP_URL || process.env.SITE_URL || 'https://goatednation.com';
+  const safeTitle = escapeHtml(title);
+  const safePreheader = preheader ? escapeHtml(preheader) : '';
 
   return `<!DOCTYPE html>
 <html lang="en">
@@ -17,7 +28,7 @@ export function renderEmailLayout({ title, preheader, content }: BaseEmailLayout
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <meta http-equiv="X-UA-Compatible" content="IE=edge">
-  <title>${title}</title>
+  <title>${safeTitle}</title>
   <!--[if mso]>
   <style type="text/css">
     body, table, td, a { font-family: 'Courier New', Courier, monospace !important; }
@@ -67,9 +78,9 @@ export function renderEmailLayout({ title, preheader, content }: BaseEmailLayout
 </head>
 <body style="margin: 0; padding: 0; background-color: #0C0C0C;">
   ${
-    preheader
+    safePreheader
       ? `<div style="display: none; font-size: 1px; color: #0C0C0C; line-height: 1px; max-height: 0px; max-width: 0px; opacity: 0; overflow: hidden;">
-          ${preheader}
+          ${safePreheader}
         </div>`
       : ''
   }

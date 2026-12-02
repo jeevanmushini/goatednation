@@ -189,14 +189,14 @@ export interface ConnectionTestResponse {
  * Concurrent requests share a singleflight login promise to prevent duplicate auth calls.
  * Returns null when no credentials are configured (dev mode).
  */
-export async function getShiprocketToken(): Promise<string | null> {
+export async function getShiprocketToken(skipDbCache = false): Promise<string | null> {
   const email = process.env.SHIPROCKET_EMAIL;
   const password = process.env.SHIPROCKET_PASSWORD;
 
   if (!email || !password) return null;
 
   const now = Date.now();
-  if (cachedToken && now < tokenExpiryTime) return cachedToken;
+  if (!skipDbCache && cachedToken && now < tokenExpiryTime) return cachedToken;
 
   if (authPromise) {
     return authPromise;
@@ -205,19 +205,21 @@ export async function getShiprocketToken(): Promise<string | null> {
   authPromise = (async () => {
     try {
       // Check persisted token in Postgres across cold starts / multiple workers
-      try {
-        const [persistedToken, persistedExpiry] = await Promise.all([
-          getSettingFromNeon(SHIPROCKET_TOKEN_SETTING_KEY),
-          getSettingFromNeon(SHIPROCKET_EXPIRY_SETTING_KEY),
-        ]);
-        const expiryMs = persistedExpiry ? Number(persistedExpiry) : 0;
-        if (persistedToken && Number.isFinite(expiryMs) && Date.now() < expiryMs) {
-          cachedToken = persistedToken;
-          tokenExpiryTime = expiryMs;
-          return cachedToken;
+      if (!skipDbCache) {
+        try {
+          const [persistedToken, persistedExpiry] = await Promise.all([
+            getSettingFromNeon(SHIPROCKET_TOKEN_SETTING_KEY),
+            getSettingFromNeon(SHIPROCKET_EXPIRY_SETTING_KEY),
+          ]);
+          const expiryMs = persistedExpiry ? Number(persistedExpiry) : 0;
+          if (persistedToken && Number.isFinite(expiryMs) && Date.now() < expiryMs) {
+            cachedToken = persistedToken;
+            tokenExpiryTime = expiryMs;
+            return cachedToken;
+          }
+        } catch {
+          // DB unavailable in offline tests — continue to login
         }
-      } catch {
-        // DB unavailable in offline tests — continue to login
       }
 
       const res = await fetch(`${BASE}/auth/login`, {
@@ -261,11 +263,13 @@ export async function getShiprocketToken(): Promise<string | null> {
 /**
  * Invalidates the cached token (call when receiving 401 from any endpoint).
  */
-export function invalidateToken() {
+export async function invalidateToken(): Promise<void> {
   cachedToken = null;
   tokenExpiryTime = 0;
-  saveSettingToNeon(SHIPROCKET_TOKEN_SETTING_KEY, '').catch(() => {});
-  saveSettingToNeon(SHIPROCKET_EXPIRY_SETTING_KEY, '0').catch(() => {});
+  await Promise.all([
+    saveSettingToNeon(SHIPROCKET_TOKEN_SETTING_KEY, ''),
+    saveSettingToNeon(SHIPROCKET_EXPIRY_SETTING_KEY, '0'),
+  ]).catch(() => {});
 }
 
 /**
@@ -293,8 +297,8 @@ async function shiprocketFetch(
 
   // Auto re-auth on 401
   if (res.status === 401) {
-    invalidateToken();
-    token = await getShiprocketToken();
+    await invalidateToken();
+    token = await getShiprocketToken(true);
     if (!token) throw new ShiprocketAuthError('Re-authentication failed.');
     res = await makeRequest(token);
   }
@@ -335,16 +339,17 @@ export async function testShiprocketConnection(): Promise<ConnectionTestResponse
           plan: 'Shiprocket Enterprise / B2C API',
         };
       }
-    } catch {
-      // Even if serviceability endpoint has special postcode checks, token auth succeeded
+      const errData = await res.json().catch(() => ({}));
+      return {
+        connected: false,
+        error: (errData as { message?: string }).message || `Shiprocket API returned HTTP ${res.status}`,
+      };
+    } catch (probeErr) {
+      return {
+        connected: false,
+        error: probeErr instanceof Error ? probeErr.message : 'Shiprocket API health probe failed',
+      };
     }
-
-    return {
-      connected: true,
-      email: process.env.SHIPROCKET_EMAIL || 'jeevanmushini43@gmail.com',
-      companyName: 'GOATED NATION (Shiprocket Live)',
-      plan: 'Shiprocket Express Pro',
-    };
   } catch (error) {
     return { connected: false, error: String(error) };
   }
@@ -979,7 +984,7 @@ export async function createShiprocketReturnOrder(
         pickup_country: 'India',
         pickup_pincode: payload.pincode,
         pickup_email: 'support@goatednation.com',
-        pickup_phone: payload.phone,
+        pickup_phone: String(payload.phone || '').replace(/\D/g, '').slice(-10) || '9988776655',
         pickup_isd_code: '91',
         shipping_customer_name: 'GOATED NATION RETURNS',
         shipping_last_name: 'HUB',
@@ -1001,7 +1006,10 @@ export async function createShiprocketReturnOrder(
         })),
         payment_method: 'PREPAID',
         total_discount: '0',
-        sub_total: payload.items.reduce((acc, curr) => acc + (curr.sellingPrice || 0) * (curr.units || 1), 0),
+        sub_total: Math.max(
+          1,
+          payload.items.reduce((acc, curr) => acc + (curr.sellingPrice || 0) * (curr.units || 1), 0)
+        ),
         length: 25,
         breadth: 20,
         height: 8,
@@ -1016,24 +1024,34 @@ export async function createShiprocketReturnOrder(
       if (res.ok) {
         const data = await res.json();
         const returnOrderId = data.order_id || data.shipment_id;
-        const awbCode = data.awb_code || `RET-AWB-${Math.floor(1000000000 + Math.random() * 9000000000)}`;
+        const awbCode = data.awb_code || '';
         return {
           success: true,
           returnOrderId,
           awbCode,
-          courierName: data.courier_name || 'Delhivery Surface Return',
+          courierName: data.courier_name || (awbCode ? 'Shiprocket Return' : 'Awaiting Return AWB'),
           message: 'Reverse pickup order scheduled successfully with Shiprocket',
         };
       } else {
         const errJson = await res.json().catch(() => ({}));
+        const errMsg =
+          (errJson as { message?: string })?.message ||
+          `Shiprocket return order rejected (HTTP ${res.status})`;
         console.warn('[Shiprocket] Return order creation response not ok:', errJson);
+        return { success: false, error: errMsg };
       }
     } catch (err) {
+      const msg = err instanceof Error ? err.message : 'Return order creation error';
       console.warn('[Shiprocket] Return API error:', err);
+      return { success: false, error: msg };
     }
   }
 
-  // High-fidelity fallback for dev/demo mode
+  if (process.env.NODE_ENV === 'production') {
+    return { success: false, error: 'Shiprocket credentials not configured in production.' };
+  }
+
+  // High-fidelity fallback for dev/demo mode only
   const mockAwb = `RET-DEL-${Math.floor(1000000000 + Math.random() * 9000000000)}`;
   return {
     success: true,
@@ -1068,7 +1086,7 @@ export async function requestShiprocketPickup(
       const data = await res.json().catch(() => ({}));
       const nested = data?.response?.data;
 
-      if (res.ok && (data?.pickup_status === 1 || nested?.status || data?.status)) {
+      if (res.ok && data?.pickup_status === 1) {
         return {
           success: true,
           pickupId: nested?.pickup_id ? Number(nested.pickup_id) : undefined,
@@ -1155,7 +1173,7 @@ export async function generateManifest(
       });
 
       const data = await res.json().catch(() => ({}));
-      if (res.ok) {
+      if (res.ok && data?.manifest_url) {
         return {
           success: true,
           manifestUrl: data.manifest_url,
@@ -1282,6 +1300,14 @@ export async function getNDRDetails(): Promise<NDRResponse> {
     }
   }
 
+  if (process.env.NODE_ENV === 'production') {
+    return {
+      success: false,
+      ndrs: [],
+      error: 'Shiprocket credentials not configured in production.',
+    };
+  }
+
   // ── Mock Fallback ──
   return { success: true, ndrs: [] };
 }
@@ -1299,14 +1325,13 @@ export async function retryNDRDelivery(
   if (token) {
     try {
       const payload = {
-        request_type: action === 'reattempt' ? 'RE-ATTEMPT' : 'RETURN',
-        shipment_id: awbCode,
+        action: action === 'reattempt' ? 're-attempt' : 'return',
         ...(rescheduledDate && { comment: rescheduledDate }),
       };
 
-      const res = await shiprocketFetch(`${BASE}/ndr/update`, {
+      const res = await shiprocketFetch(`${BASE}/ndr/${encodeURIComponent(awbCode)}/action`, {
         method: 'POST',
-        body: JSON.stringify([payload]),
+        body: JSON.stringify(payload),
       });
 
       const data = await res.json().catch(() => ({}));
@@ -1398,8 +1423,10 @@ export function verifyShiprocketWebhook(
 export function mapShiprocketStatus(status?: string): TrackingResponse['currentStatus'] {
   if (!status) return 'ORDER_PLACED';
   const s = status.toLowerCase();
-  if (s.includes('undelivered')) return 'OUT_FOR_DELIVERY';
-  if (s.includes('delivered') && !s.includes('rto')) return 'DELIVERED';
+  if (s.includes('rto')) return 'RTO';
+  if (s.includes('cancel')) return 'CANCELLED';
+  if (s.includes('undelivered') || s.includes('ndr') || s.includes('failed delivery')) return 'NDR';
+  if (s.includes('delivered')) return 'DELIVERED';
   if (s.includes('out for delivery') || s.includes('out_for_delivery')) return 'OUT_FOR_DELIVERY';
   if (s.includes('transit') || s.includes('shipped') || s.includes('picked up')) return 'IN_TRANSIT';
   if (s.includes('manifest') || s.includes('pickup scheduled') || s.includes('awb')) return 'MANIFESTED';
@@ -1433,14 +1460,26 @@ const ORDER_STATUS_RANK: Record<string, number> = {
   CONFIRMED: 3,
   MANIFESTED: 4,
   IN_TRANSIT: 5,
+  NDR: 5,
   OUT_FOR_DELIVERY: 6,
-  NDR: 6,
   DELIVERED: 7,
   RETURN_REQUESTED: 8,
   REFUNDED: 9,
   RTO: 8,
   CANCELLED: 9,
 };
+
+export function isCodOrder(order: {
+  id?: string;
+  razorpayPaymentId?: string;
+  shippingAddress?: Record<string, unknown>;
+}): boolean {
+  const method = String(order.shippingAddress?.paymentMethod || '').toUpperCase();
+  if (method === 'COD') return true;
+  if (method === 'PREPAID') return false;
+  if (order.razorpayPaymentId && order.razorpayPaymentId.trim() !== '') return false;
+  return Boolean(order.id && order.id.startsWith('AS-'));
+}
 
 /**
  * Prevents repeated or out-of-order webhook events from rolling terminal or ahead orders backwards.

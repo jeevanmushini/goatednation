@@ -6,13 +6,15 @@ import { Ticket, TicketMessage, TicketMetrics } from '../../types/ticket';
 
 // Authoritative Aiven Managed PostgreSQL SQL Client
 type SqlClient = ReturnType<typeof postgres>;
-let cachedSql: SqlClient | null = null;
+const globalForPg = globalThis as unknown as {
+  __GLOBAL_PG_SQL__?: SqlClient;
+};
 let schemaInitialized = false;
 let initPromise: Promise<boolean> | null = null;
 
 /**
- * Returns a configured SQL client for Aiven Managed PostgreSQL.
- * Returns null if database URL is not set.
+ * Returns a configured SQL client for Aiven/Neon PostgreSQL.
+ * Stored on globalThis so Next.js route bundles & HMR share a single pool.
  */
 export function getDb(): SqlClient | null {
   let dbUrl =
@@ -26,16 +28,21 @@ export function getDb(): SqlClient | null {
   // Strip wrapping quotes if string was copied with quotes into Vercel dashboard
   dbUrl = dbUrl.trim().replace(/^["']|["']$/g, '');
 
-  if (!cachedSql) {
-    cachedSql = postgres(dbUrl, {
-      ssl: 'require',
-      max: 3,
-      idle_timeout: 10,
+  if (!globalForPg.__GLOBAL_PG_SQL__) {
+    const caCert = process.env.DATABASE_CA_CERT?.replace(/\\n/g, '\n');
+    const sslConfig = caCert
+      ? { ca: caCert, rejectUnauthorized: true }
+      : ('require' as const);
+
+    globalForPg.__GLOBAL_PG_SQL__ = postgres(dbUrl, {
+      ssl: sslConfig,
+      max: 5,
+      idle_timeout: 15,
       connect_timeout: 5,
       prepare: false,
     });
   }
-  return cachedSql;
+  return globalForPg.__GLOBAL_PG_SQL__;
 }
 
 /**
@@ -238,7 +245,12 @@ export async function initDatabaseSchema(): Promise<boolean> {
       ADD COLUMN IF NOT EXISTS shipping_charge NUMERIC(10, 2) DEFAULT 0,
       ADD COLUMN IF NOT EXISTS package_weight NUMERIC(6, 2) DEFAULT 0.5,
       ADD COLUMN IF NOT EXISTS tracking_synced_at TIMESTAMP WITH TIME ZONE,
-      ADD COLUMN IF NOT EXISTS last_shipping_error TEXT;
+      ADD COLUMN IF NOT EXISTS last_shipping_error TEXT,
+      ADD COLUMN IF NOT EXISTS coupon_counted BOOLEAN DEFAULT FALSE,
+      ADD COLUMN IF NOT EXISTS refund_id TEXT,
+      ADD COLUMN IF NOT EXISTS refund_amount NUMERIC(10, 2) DEFAULT 0,
+      ADD COLUMN IF NOT EXISTS refund_status TEXT,
+      ADD COLUMN IF NOT EXISTS updated_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP;
     `;
     await sql`
       ALTER TABLE app_orders
@@ -439,6 +451,28 @@ export async function getSingleUserByEmailFromNeon<T = unknown>(email: string): 
   }
 }
 
+export async function getSingleUserByIdFromNeon<T = unknown>(id: string): Promise<T | null> {
+  const sql = getDb();
+  if (!sql || !id) return null;
+
+  try {
+    if (!schemaInitialized) await initDatabaseSchema();
+    const rows = await sql`
+      SELECT id, name, email, role, avatar, provider, salt, password_hash as "passwordHash", created_at as "createdAt"
+      FROM app_users
+      WHERE id = ${id}
+      LIMIT 1;
+    `;
+    if (rows && rows.length > 0) {
+      return rows[0] as unknown as T;
+    }
+    return null;
+  } catch (error) {
+    console.error('[Neon Postgres] Error reading user by id:', error);
+    return null;
+  }
+}
+
 /**
  * Inserts or updates a user in Neon Postgres.
  */
@@ -508,6 +542,9 @@ export async function saveOrderToNeon(order: {
   packageWeight?: number;
   trackingSyncedAt?: string;
   lastShippingError?: string | null;
+  refundId?: string;
+  refundAmount?: number;
+  refundStatus?: string;
   status?: string;
   items: unknown;
   shippingAddress?: unknown;
@@ -521,10 +558,30 @@ export async function saveOrderToNeon(order: {
     order.shippingAddress && typeof order.shippingAddress === 'object'
       ? (order.shippingAddress as Record<string, unknown>)
       : {};
+  const normalizedEmail = order.userEmail ? order.userEmail.toLowerCase().trim() : undefined;
+
+  const PROTECTED_POST_PAID = new Set([
+    'CONFIRMED',
+    'MANIFESTED',
+    'IN_TRANSIT',
+    'OUT_FOR_DELIVERY',
+    'NDR',
+    'DELIVERED',
+    'RETURN_REQUESTED',
+    'REFUNDED',
+    'RTO',
+    'CANCELLED',
+  ]);
+  const nextLocalStatus =
+    existingLocal?.status &&
+    PROTECTED_POST_PAID.has(existingLocal.status.toUpperCase()) &&
+    (order.status === 'PENDING' || order.status === 'PAID')
+      ? existingLocal.status
+      : order.status || existingLocal?.status || 'PENDING';
 
   localOrders.set(order.id, {
     id: order.id,
-    userEmail: order.userEmail || existingLocal?.userEmail,
+    userEmail: normalizedEmail || existingLocal?.userEmail,
     razorpayOrderId: order.razorpayOrderId || existingLocal?.razorpayOrderId,
     razorpayPaymentId: order.razorpayPaymentId || existingLocal?.razorpayPaymentId,
     shiprocketOrderId: order.shiprocketOrderId || existingLocal?.shiprocketOrderId,
@@ -543,18 +600,14 @@ export async function saveOrderToNeon(order: {
       order.lastShippingError !== undefined
         ? order.lastShippingError ?? undefined
         : existingLocal?.lastShippingError,
-    status: order.status || existingLocal?.status || 'PENDING',
+    status: nextLocalStatus,
     items: incomingItems.length > 0 ? incomingItems : existingLocal?.items || [],
     shippingAddress:
       Object.keys(incomingAddr).length > 0 ? incomingAddr : existingLocal?.shippingAddress || {},
     totalAmount:
-      order.totalAmount && order.totalAmount > 0
-        ? order.totalAmount
-        : existingLocal?.totalAmount || 0,
+      order.totalAmount !== undefined ? order.totalAmount : existingLocal?.totalAmount || 0,
     discountAmount:
-      order.discountAmount && order.discountAmount > 0
-        ? order.discountAmount
-        : existingLocal?.discountAmount || 0,
+      order.discountAmount !== undefined ? order.discountAmount : existingLocal?.discountAmount || 0,
     couponCode: order.couponCode || existingLocal?.couponCode,
     createdAt: existingLocal?.createdAt || new Date().toISOString(),
   });
@@ -567,18 +620,23 @@ export async function saveOrderToNeon(order: {
     const itemsJson = JSON.stringify(incomingItems);
     const addressJson = JSON.stringify(incomingAddr);
     const shouldClearShippingError = order.lastShippingError === '';
+    const hasTotalAmount = order.totalAmount !== undefined;
+    const hasDiscountAmount = order.discountAmount !== undefined;
+    const hasShippingCharge = order.shippingCharge !== undefined;
+    const hasPackageWeight = order.packageWeight !== undefined;
     await sql`
       INSERT INTO app_orders (
         id, user_email, razorpay_order_id, razorpay_payment_id,
         shiprocket_order_id, shipment_id, awb_code, courier_name,
         label_url, manifest_url, pickup_status, shipping_charge,
         package_weight, tracking_synced_at, last_shipping_error,
+        refund_id, refund_amount, refund_status,
         status, items, shipping_address,
-        total_amount, discount_amount, coupon_code, created_at
+        total_amount, discount_amount, coupon_code, created_at, updated_at
       )
       VALUES (
         ${order.id},
-        ${order.userEmail || null},
+        ${normalizedEmail || null},
         ${order.razorpayOrderId || null},
         ${order.razorpayPaymentId || null},
         ${order.shiprocketOrderId || null},
@@ -592,12 +650,16 @@ export async function saveOrderToNeon(order: {
         ${order.packageWeight ?? 0.5},
         ${order.trackingSyncedAt || null},
         ${order.lastShippingError || null},
+        ${order.refundId || null},
+        ${order.refundAmount ?? 0},
+        ${order.refundStatus || null},
         ${order.status || 'PENDING'},
         ${itemsJson}::jsonb,
         ${addressJson}::jsonb,
-        ${order.totalAmount || 0},
-        ${order.discountAmount || 0},
+        ${order.totalAmount ?? 0},
+        ${order.discountAmount ?? 0},
         ${order.couponCode || null},
+        CURRENT_TIMESTAMP,
         CURRENT_TIMESTAMP
       )
       ON CONFLICT (id)
@@ -612,25 +674,200 @@ export async function saveOrderToNeon(order: {
         label_url = COALESCE(NULLIF(EXCLUDED.label_url, ''), app_orders.label_url),
         manifest_url = COALESCE(NULLIF(EXCLUDED.manifest_url, ''), app_orders.manifest_url),
         pickup_status = COALESCE(NULLIF(EXCLUDED.pickup_status, ''), app_orders.pickup_status),
-        shipping_charge = CASE WHEN EXCLUDED.shipping_charge > 0 THEN EXCLUDED.shipping_charge ELSE app_orders.shipping_charge END,
-        package_weight = CASE WHEN EXCLUDED.package_weight > 0 THEN EXCLUDED.package_weight ELSE app_orders.package_weight END,
+        shipping_charge = CASE WHEN ${hasShippingCharge} THEN EXCLUDED.shipping_charge ELSE app_orders.shipping_charge END,
+        package_weight = CASE WHEN ${hasPackageWeight} THEN EXCLUDED.package_weight ELSE app_orders.package_weight END,
         tracking_synced_at = COALESCE(EXCLUDED.tracking_synced_at, app_orders.tracking_synced_at),
         last_shipping_error = CASE
           WHEN ${shouldClearShippingError} THEN NULL
           WHEN EXCLUDED.last_shipping_error IS NOT NULL AND EXCLUDED.last_shipping_error <> '' THEN EXCLUDED.last_shipping_error
           ELSE app_orders.last_shipping_error
         END,
+        refund_id = COALESCE(NULLIF(EXCLUDED.refund_id, ''), app_orders.refund_id),
+        refund_amount = CASE WHEN EXCLUDED.refund_amount > 0 THEN EXCLUDED.refund_amount ELSE app_orders.refund_amount END,
+        refund_status = COALESCE(NULLIF(EXCLUDED.refund_status, ''), app_orders.refund_status),
         items = CASE WHEN jsonb_array_length(EXCLUDED.items) > 0 THEN EXCLUDED.items ELSE app_orders.items END,
         shipping_address = CASE WHEN EXCLUDED.shipping_address <> '{}'::jsonb THEN EXCLUDED.shipping_address ELSE app_orders.shipping_address END,
-        total_amount = CASE WHEN EXCLUDED.total_amount > 0 THEN EXCLUDED.total_amount ELSE app_orders.total_amount END,
-        discount_amount = CASE WHEN EXCLUDED.discount_amount > 0 THEN EXCLUDED.discount_amount ELSE app_orders.discount_amount END,
+        total_amount = CASE WHEN ${hasTotalAmount} THEN EXCLUDED.total_amount ELSE app_orders.total_amount END,
+        discount_amount = CASE WHEN ${hasDiscountAmount} THEN EXCLUDED.discount_amount ELSE app_orders.discount_amount END,
         coupon_code = COALESCE(NULLIF(EXCLUDED.coupon_code, ''), app_orders.coupon_code),
-        status = EXCLUDED.status;
+        status = CASE
+          WHEN EXCLUDED.status IN ('PENDING', 'PAID')
+           AND UPPER(COALESCE(app_orders.status, 'PENDING')) IN ('CONFIRMED', 'MANIFESTED', 'IN_TRANSIT', 'OUT_FOR_DELIVERY', 'NDR', 'DELIVERED', 'RETURN_REQUESTED', 'REFUNDED', 'RTO', 'CANCELLED')
+          THEN app_orders.status
+          ELSE EXCLUDED.status
+        END,
+        updated_at = CURRENT_TIMESTAMP;
     `;
     return true;
   } catch (error) {
     console.error('[Neon Postgres] Error saving order:', error);
     return false;
+  }
+}
+
+/**
+ * Atomically transitions an order from PENDING -> PAID so concurrent verify/webhook calls
+ * only trigger fulfillment/emails/stock decrement once.
+ */
+export async function claimOrderPaidTransition(
+  orderId: string,
+  razorpayPaymentId: string
+): Promise<boolean> {
+  const local = localOrders.get(orderId);
+  const sql = getDb();
+  if (!sql) {
+    if (!local) return false;
+    if (local.status !== 'PENDING') return false;
+    local.status = 'PAID';
+    local.razorpayPaymentId = razorpayPaymentId;
+    return true;
+  }
+
+  try {
+    if (!schemaInitialized) await initDatabaseSchema();
+    const rows = await sql`
+      UPDATE app_orders
+      SET status = 'PAID',
+          razorpay_payment_id = COALESCE(NULLIF(${razorpayPaymentId}, ''), razorpay_payment_id),
+          updated_at = CURRENT_TIMESTAMP
+      WHERE id = ${orderId} AND status = 'PENDING'
+      RETURNING id;
+    `;
+    return Boolean(rows && rows.length > 0);
+  } catch (error) {
+    console.error(`[Neon Postgres] Error claiming PAID transition for ${orderId}:`, error);
+    return false;
+  }
+}
+
+/**
+ * Atomically locks an order into CANCELLING state to prevent concurrent double refunds.
+ */
+export async function claimOrderCancelling(orderId: string): Promise<string | null> {
+  const sql = getDb();
+  if (!sql) {
+    const local = localOrders.get(orderId);
+    if (!local) return null;
+    const prev = local.status || 'CONFIRMED';
+    if (['CANCELLING', 'CANCELLED', 'REFUNDED', 'DELIVERED', 'RETURN_REQUESTED', 'RTO'].includes(prev.toUpperCase())) {
+      return null;
+    }
+    local.status = 'CANCELLING';
+    return prev;
+  }
+
+  try {
+    if (!schemaInitialized) await initDatabaseSchema();
+    const rows = await sql`
+      UPDATE app_orders
+      SET status = 'CANCELLING',
+          updated_at = CURRENT_TIMESTAMP
+      WHERE id = ${orderId}
+        AND UPPER(COALESCE(status, 'CONFIRMED')) NOT IN ('CANCELLING', 'CANCELLED', 'REFUNDED', 'DELIVERED', 'RETURN_REQUESTED', 'RTO')
+      RETURNING id;
+    `;
+    return rows && rows.length > 0 ? orderId : null;
+  } catch (error) {
+    console.error(`[Neon Postgres] Error claiming CANCELLING lock for ${orderId}:`, error);
+    return null;
+  }
+}
+
+/**
+ * Atomically marks coupon_counted = TRUE on an order so coupon usage is counted at most once.
+ */
+export async function claimOrderCouponCounted(orderId: string): Promise<boolean> {
+  const sql = getDb();
+  if (!sql) return true;
+  try {
+    if (!schemaInitialized) await initDatabaseSchema();
+    const rows = await sql`
+      UPDATE app_orders
+      SET coupon_counted = TRUE
+      WHERE id = ${orderId} AND (coupon_counted IS FALSE OR coupon_counted IS NULL)
+      RETURNING id;
+    `;
+    return Boolean(rows && rows.length > 0);
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Atomically decrements product stock inside a DB transaction.
+ * Rejects if any product has insufficient stock.
+ */
+export async function decrementProductStock(
+  items: Array<{ productId?: string; sku?: string; quantity?: number; units?: number }>
+): Promise<{ success: boolean; error?: string }> {
+  const sql = getDb();
+  if (!sql) return { success: process.env.NODE_ENV !== 'production' };
+  if (!items || items.length === 0) return { success: true };
+
+  try {
+    if (!schemaInitialized) await initDatabaseSchema();
+    return await sql.begin(async (tx) => {
+      for (const item of items) {
+        const pid =
+          item.productId ||
+          (item.sku && item.sku.includes('-') ? item.sku.split('-').slice(0, -1).join('-') : item.sku);
+        const qty = Math.max(1, Math.floor(Number(item.quantity ?? item.units ?? 1)));
+        if (!pid) continue;
+
+        const existing = await tx`
+          SELECT id, stock_count as "stockCount" FROM app_products WHERE id = ${pid} FOR UPDATE;
+        `;
+        if (!existing || existing.length === 0) continue; // CMS-only or static product
+
+        const updated = await tx`
+          UPDATE app_products
+          SET stock_count = stock_count - ${qty},
+              in_stock = (stock_count - ${qty}) > 0,
+              updated_at = CURRENT_TIMESTAMP
+          WHERE id = ${pid} AND stock_count >= ${qty}
+          RETURNING stock_count;
+        `;
+        if (!updated || updated.length === 0) {
+          throw new Error(`Insufficient stock for product ${pid}`);
+        }
+      }
+      return { success: true };
+    });
+  } catch (error) {
+    const msg = error instanceof Error ? error.message : 'Stock reservation failed';
+    return { success: false, error: msg };
+  }
+}
+
+/**
+ * Restores product stock when an order is cancelled or payment fails.
+ */
+export async function restoreProductStock(
+  items: Array<{ productId?: string; sku?: string; quantity?: number; units?: number }>
+): Promise<void> {
+  const sql = getDb();
+  if (!sql || !items || items.length === 0) return;
+
+  try {
+    if (!schemaInitialized) await initDatabaseSchema();
+    await sql.begin(async (tx) => {
+      for (const item of items) {
+        const pid =
+          item.productId ||
+          (item.sku && item.sku.includes('-') ? item.sku.split('-').slice(0, -1).join('-') : item.sku);
+        const qty = Math.max(1, Math.floor(Number(item.quantity ?? item.units ?? 1)));
+        if (!pid) continue;
+        await tx`
+          UPDATE app_products
+          SET stock_count = stock_count + ${qty},
+              in_stock = TRUE,
+              updated_at = CURRENT_TIMESTAMP
+          WHERE id = ${pid};
+        `;
+      }
+    });
+  } catch (error) {
+    console.warn('[Neon Postgres] Error restoring stock:', error);
   }
 }
 
@@ -711,7 +948,13 @@ export async function getShippingOrderFromNeon<T = unknown>(orderId: string): Pr
   try {
     if (!schemaInitialized) await initDatabaseSchema();
     const rows = await sql`
-      SELECT tracking_data as "trackingData" FROM app_shipping_orders WHERE order_id = ${orderId} LIMIT 1;
+      SELECT tracking_data as "trackingData"
+      FROM app_shipping_orders
+      WHERE order_id = ${orderId}
+         OR tracking_data->>'awb' = ${orderId}
+         OR tracking_data->>'shiprocketOrderId' = ${orderId}
+         OR tracking_data->>'orderId' = ${orderId}
+      LIMIT 1;
     `;
     if (rows && rows.length > 0) {
       return rows[0].trackingData as T;
@@ -929,10 +1172,10 @@ export async function upsertProductInNeon(product: Product): Promise<boolean> {
         ${product.anime},
         ${product.category},
         ${product.price},
-        ${product.originalPrice || product.price},
-        ${product.discountPercent || 0},
-        ${product.rating || 4.9},
-        ${product.reviewCount || 0},
+        ${product.originalPrice ?? product.price},
+        ${product.discountPercent ?? 0},
+        ${product.rating ?? 4.9},
+        ${product.reviewCount ?? 0},
         ${product.badge || null},
         ${product.isNewDrop ?? false},
         ${JSON.stringify(product.images || [])}::jsonb,
@@ -941,7 +1184,7 @@ export async function upsertProductInNeon(product: Product): Promise<boolean> {
         ${JSON.stringify(product.sizes || ['S', 'M', 'L', 'XL'])}::jsonb,
         ${JSON.stringify(product.colors || [])}::jsonb,
         ${product.inStock ?? true},
-        ${product.stockCount || 10},
+        ${product.stockCount ?? 0},
         TRUE,
         CURRENT_TIMESTAMP
       )
@@ -1013,15 +1256,13 @@ export async function createPasswordResetOtp(
     const id = `rst_${Date.now()}_${Math.random().toString(36).substring(2, 7)}`;
     const expiresAt = new Date(Date.now() + ttlMinutes * 60 * 1000).toISOString();
 
-    // Invalidate existing unused tokens for this email
+    // Atomically invalidate existing unused tokens and insert the new OTP record
     await sql`
-      UPDATE app_password_resets
-      SET used = TRUE
-      WHERE LOWER(email) = ${normalizedEmail} AND used = FALSE;
-    `;
-
-    // Insert new OTP record
-    await sql`
+      WITH invalidated AS (
+        UPDATE app_password_resets
+        SET used = TRUE
+        WHERE LOWER(email) = ${normalizedEmail} AND used = FALSE
+      )
       INSERT INTO app_password_resets (id, email, otp_hash, attempts, expires_at, used, created_at)
       VALUES (${id}, ${normalizedEmail}, ${otpHash}, 0, ${expiresAt}, FALSE, CURRENT_TIMESTAMP);
     `;
@@ -1445,21 +1686,64 @@ export async function getAllOrdersFromNeon(options?: {
         )` : sql``};
     `;
 
-    const allMetricRows = (await sql`
+    const metricRows = (await sql`
       SELECT
-        status,
-        razorpay_payment_id as "razorpayPaymentId",
-        shipping_address as "shippingAddress",
-        total_amount as "totalAmount"
+        COUNT(*)::int as "totalOrders",
+        COUNT(*) FILTER (WHERE
+          UPPER(COALESCE(status, 'PENDING')) NOT IN ('CANCELLED', 'REFUNDED', 'PENDING', 'RTO')
+          AND (
+            NULLIF(TRIM(COALESCE(razorpay_payment_id, '')), '') IS NOT NULL
+            OR (
+              UPPER(COALESCE(shipping_address->>'paymentMethod', '')) = 'COD'
+              AND UPPER(COALESCE(status, 'PENDING')) IN ('DELIVERED', 'RETURN_REQUESTED')
+            )
+            OR (
+              UPPER(COALESCE(shipping_address->>'paymentMethod', '')) <> 'COD'
+              AND UPPER(COALESCE(status, 'PENDING')) IN ('PAID', 'DELIVERED', 'RETURN_REQUESTED')
+            )
+          )
+        )::int as "paidOrders",
+        COUNT(*) FILTER (WHERE
+          UPPER(COALESCE(status, 'PENDING')) NOT IN ('CANCELLED', 'REFUNDED', 'RTO')
+          AND NOT (
+            UPPER(COALESCE(status, 'PENDING')) NOT IN ('CANCELLED', 'REFUNDED', 'PENDING', 'RTO')
+            AND (
+              NULLIF(TRIM(COALESCE(razorpay_payment_id, '')), '') IS NOT NULL
+              OR (
+                UPPER(COALESCE(shipping_address->>'paymentMethod', '')) = 'COD'
+                AND UPPER(COALESCE(status, 'PENDING')) IN ('DELIVERED', 'RETURN_REQUESTED')
+              )
+              OR (
+                UPPER(COALESCE(shipping_address->>'paymentMethod', '')) <> 'COD'
+                AND UPPER(COALESCE(status, 'PENDING')) IN ('PAID', 'DELIVERED', 'RETURN_REQUESTED')
+              )
+            )
+          )
+        )::int as "pendingOrders",
+        COALESCE(SUM(total_amount) FILTER (WHERE
+          UPPER(COALESCE(status, 'PENDING')) NOT IN ('CANCELLED', 'REFUNDED', 'PENDING', 'RTO')
+          AND (
+            NULLIF(TRIM(COALESCE(razorpay_payment_id, '')), '') IS NOT NULL
+            OR (
+              UPPER(COALESCE(shipping_address->>'paymentMethod', '')) = 'COD'
+              AND UPPER(COALESCE(status, 'PENDING')) IN ('DELIVERED', 'RETURN_REQUESTED')
+            )
+            OR (
+              UPPER(COALESCE(shipping_address->>'paymentMethod', '')) <> 'COD'
+              AND UPPER(COALESCE(status, 'PENDING')) IN ('PAID', 'DELIVERED', 'RETURN_REQUESTED')
+            )
+          )
+        ), 0)::float8 as "totalRevenue"
       FROM app_orders;
     `) as Record<string, unknown>[];
 
-    const parsedMetricOrders = (allMetricRows || []).map((r) => ({
-      status: String(r.status || 'PENDING'),
-      razorpayPaymentId: r.razorpayPaymentId ? String(r.razorpayPaymentId) : undefined,
-      shippingAddress: parseJsonField<Record<string, unknown>>(r.shippingAddress, {}),
-      totalAmount: Number(r.totalAmount || 0),
-    }));
+    const mRow = metricRows?.[0] || {};
+    const metrics = {
+      totalOrders: Number(mRow.totalOrders || 0),
+      paidOrders: Number(mRow.paidOrders || 0),
+      pendingOrders: Number(mRow.pendingOrders || 0),
+      totalRevenue: Number(mRow.totalRevenue || 0),
+    };
 
     return {
       orders: (rows || []).map((r) => ({
@@ -1496,7 +1780,7 @@ export async function getAllOrdersFromNeon(options?: {
         createdAt: r.createdAt ? new Date(r.createdAt as string).toISOString() : new Date().toISOString(),
       })),
       total: Number(countRows?.[0]?.count || 0),
-      metrics: computeMetrics(parsedMetricOrders),
+      metrics,
     };
   } catch (error) {
     console.error('[Neon Postgres] Error querying all orders:', error);
@@ -1821,7 +2105,7 @@ export async function updateTicketInNeon(
     const newAwb = updates.shiprocketAwb !== undefined ? updates.shiprocketAwb : current.shiprocketAwb;
     const newNotes = updates.resolutionNotes !== undefined ? updates.resolutionNotes : current.resolutionNotes;
     const newRating = updates.customerRating !== undefined ? updates.customerRating : current.customerRating;
-    const resolvedAt = newStatus === 'RESOLVED' ? (current.resolvedAt || new Date().toISOString()) : (newStatus === 'OPEN' ? null : current.resolvedAt);
+    const resolvedAt = newStatus === 'RESOLVED' ? (current.resolvedAt || new Date().toISOString()) : null;
 
     await sql`
       UPDATE app_tickets
@@ -1979,6 +2263,12 @@ export async function getUserOrdersFromNeon(email: string): Promise<Array<{
   razorpayPaymentId?: string;
   shiprocketOrderId?: string;
   awbCode?: string;
+  courierName?: string;
+  pickupStatus?: string;
+  labelUrl?: string;
+  shippingCharge?: number;
+  discountAmount?: number;
+  couponCode?: string;
   status: string;
   items: unknown[];
   shippingAddress: Record<string, unknown>;
@@ -2001,6 +2291,12 @@ export async function getUserOrdersFromNeon(email: string): Promise<Array<{
         razorpay_payment_id as "razorpayPaymentId",
         shiprocket_order_id as "shiprocketOrderId",
         awb_code as "awbCode",
+        courier_name as "courierName",
+        pickup_status as "pickupStatus",
+        label_url as "labelUrl",
+        shipping_charge as "shippingCharge",
+        discount_amount as "discountAmount",
+        coupon_code as "couponCode",
         status,
         items,
         shipping_address as "shippingAddress",
@@ -2019,11 +2315,16 @@ export async function getUserOrdersFromNeon(email: string): Promise<Array<{
       razorpayPaymentId: r.razorpayPaymentId ? String(r.razorpayPaymentId) : undefined,
       shiprocketOrderId: r.shiprocketOrderId ? String(r.shiprocketOrderId) : undefined,
       awbCode: r.awbCode ? String(r.awbCode) : undefined,
-      status: String(r.status || 'CONFIRMED'),
+      courierName: r.courierName ? String(r.courierName) : undefined,
+      pickupStatus: r.pickupStatus ? String(r.pickupStatus) : undefined,
+      labelUrl: r.labelUrl ? String(r.labelUrl) : undefined,
+      shippingCharge: r.shippingCharge != null ? Number(r.shippingCharge) : undefined,
+      discountAmount: r.discountAmount != null ? Number(r.discountAmount) : undefined,
+      couponCode: r.couponCode ? String(r.couponCode) : undefined,
+      status: String(r.status || 'PENDING'),
       items: parseJsonField<unknown[]>(r.items, []),
       shippingAddress: parseJsonField<Record<string, unknown>>(r.shippingAddress, {}),
       totalAmount: Number(r.totalAmount || 0),
-      deliveredAt: r.deliveredAt ? new Date(r.deliveredAt as string).toISOString() : undefined,
       createdAt: r.createdAt ? new Date(r.createdAt as string).toISOString() : new Date().toISOString(),
     }));
   } catch (error) {
@@ -2088,7 +2389,7 @@ export async function markOrderDelivered(orderIdOrAwb: string): Promise<boolean>
   }
 
   const sql = getDb();
-  if (!sql) return true;
+  if (!sql) return process.env.NODE_ENV !== 'production';
 
   try {
     if (!schemaInitialized) await initDatabaseSchema();
@@ -2293,7 +2594,7 @@ export async function markCheckoutRecovered(email: string): Promise<boolean> {
   }
 
   const sql = getDb();
-  if (!sql) return true;
+  if (!sql) return process.env.NODE_ENV !== 'production';
 
   try {
     if (!schemaInitialized) await initDatabaseSchema();
@@ -2353,7 +2654,6 @@ export async function getPendingAbandonedCarts(): Promise<
       phone: r.phone ? String(r.phone) : undefined,
       items: parseJsonField<Array<{ id?: string; title: string; price: number; quantity?: number; size?: string; color?: string; image?: string }>>(r.items, []),
       totalAmount: Number(r.totalAmount || 0),
-      deliveredAt: r.deliveredAt ? new Date(r.deliveredAt as string).toISOString() : undefined,
       createdAt: r.createdAt ? new Date(r.createdAt as string).toISOString() : new Date().toISOString(),
     }));
   } catch (error) {
@@ -2372,7 +2672,7 @@ export async function markAbandonedCartEmailSent(id: string): Promise<boolean> {
   }
 
   const sql = getDb();
-  if (!sql) return true;
+  if (!sql) return process.env.NODE_ENV !== 'production';
 
   try {
     if (!schemaInitialized) await initDatabaseSchema();
@@ -2671,6 +2971,7 @@ export async function validateCouponInNeon(
   discountType?: 'PERCENT' | 'FLAT';
   discountValue?: number;
   discountAmount?: number;
+  maxDiscountAmount?: number;
   description?: string;
   error?: string;
 }> {
@@ -2693,7 +2994,7 @@ export async function validateCouponInNeon(
       }
     } catch (error) {
       console.error('[Neon Postgres] Error validating coupon:', error);
-      coupon = localCoupons.get(code) || null;
+      return { valid: false, error: 'Unable to validate coupon right now. Please try again.' };
     }
   }
 
@@ -2734,6 +3035,7 @@ export async function validateCouponInNeon(
     discountType: coupon.discountType,
     discountValue: coupon.discountValue,
     discountAmount,
+    maxDiscountAmount: coupon.maxDiscountAmount ?? undefined,
     description: coupon.description,
   };
 }
@@ -2752,7 +3054,10 @@ export async function incrementCouponUsageInNeon(rawCode: string): Promise<void>
     await sql`
       UPDATE app_coupons
       SET used_count = used_count + 1
-      WHERE UPPER(code) = ${code};
+      WHERE UPPER(code) = ${code}
+        AND is_active = TRUE
+        AND (expires_at IS NULL OR expires_at > NOW())
+        AND (usage_limit IS NULL OR used_count < usage_limit);
     `;
   } catch (error) {
     console.error(`[Neon Postgres] Error incrementing coupon usage for ${code}:`, error);

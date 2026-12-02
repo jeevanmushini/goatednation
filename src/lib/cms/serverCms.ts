@@ -97,7 +97,7 @@ export async function saveToKvStore(data: PublishedCmsData): Promise<boolean> {
         Authorization: `Bearer ${kvToken}`,
         'Content-Type': 'application/json',
       },
-      body: JSON.stringify(JSON.stringify(data)),
+      body: JSON.stringify(data),
     });
     return res.ok;
   } catch (err) {
@@ -296,29 +296,37 @@ export async function savePublishedCmsData(data: Partial<PublishedCmsData>): Pro
   let savedToNeon = false;
   try {
     savedToNeon = await saveCmsDataToNeon(payload);
-    // Sync individual products to dedicated app_products table in Neon
+    // Sync individual products to dedicated app_products table in Neon in bounded chunks
     if (Array.isArray(payload.products)) {
-      await Promise.all(
-        payload.products.map(async (p) => {
-          try {
-            await upsertProductInNeon(p);
-          } catch (err) {
-            console.warn(`[CMS Server] Failed to upsert product ${p.id} in Neon:`, err);
-          }
-        })
-      );
+      const CHUNK_SIZE = 3;
+      for (let i = 0; i < payload.products.length; i += CHUNK_SIZE) {
+        const chunk = payload.products.slice(i, i + CHUNK_SIZE);
+        await Promise.all(
+          chunk.map(async (p) => {
+            try {
+              await upsertProductInNeon(p);
+            } catch (err) {
+              console.warn(`[CMS Server] Failed to upsert product ${p.id} in Neon:`, err);
+            }
+          })
+        );
+      }
     }
     // Delete explicitly removed products from app_products in Neon
     if (Array.isArray(payload.deletedProductIds) && payload.deletedProductIds.length > 0) {
-      await Promise.all(
-        payload.deletedProductIds.map(async (id) => {
-          try {
-            await deleteProductInNeon(id);
-          } catch (err) {
-            console.warn(`[CMS Server] Failed to delete product ${id} in Neon:`, err);
-          }
-        })
-      );
+      const CHUNK_SIZE = 3;
+      for (let i = 0; i < payload.deletedProductIds.length; i += CHUNK_SIZE) {
+        const chunk = payload.deletedProductIds.slice(i, i + CHUNK_SIZE);
+        await Promise.all(
+          chunk.map(async (id) => {
+            try {
+              await deleteProductInNeon(id);
+            } catch (err) {
+              console.warn(`[CMS Server] Failed to delete product ${id} in Neon:`, err);
+            }
+          })
+        );
+      }
     }
   } catch (err) {
     console.warn('[CMS Server] Neon Postgres save failed:', err);

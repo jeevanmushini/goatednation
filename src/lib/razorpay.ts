@@ -26,39 +26,43 @@ export async function createRazorpayOrder(
   params: RazorpayOrderRequest
 ): Promise<RazorpayOrderResponse> {
   const { keyId, keySecret } = getRazorpayKeys();
+  const hasLiveKeys = Boolean(
+    keyId && keySecret && !keyId.includes('demo') && !keySecret.includes('demo')
+  );
 
-  // If live keys exist and not placeholder demo
-  if (
-    keyId &&
-    keySecret &&
-    !keyId.includes('demo') &&
-    !keySecret.includes('demo')
-  ) {
-    try {
-      const auth = Buffer.from(`${keyId}:${keySecret}`).toString('base64');
-      const res = await fetch(`${RAZORPAY_API_BASE}/orders`, {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          Authorization: `Basic ${auth}`,
-        },
-        body: JSON.stringify({
-          amount: Math.round(params.amount * 100), // convert to paise
-          currency: params.currency || 'INR',
-          receipt: params.receipt || `rcpt_${Date.now()}`,
-          notes: params.notes || {},
-        }),
-      });
-
-      if (res.ok) {
-        return (await res.json()) as RazorpayOrderResponse;
-      }
-    } catch (error) {
-      console.warn('Razorpay live order creation failed, falling back to simulation:', error);
-    }
+  if (!hasLiveKeys && process.env.NODE_ENV === 'production') {
+    throw new Error('RAZORPAY_KEY_ID and RAZORPAY_KEY_SECRET must be configured in production.');
   }
 
-  // Realistic mock order for development & testing
+  // If live keys exist and not placeholder demo
+  if (hasLiveKeys) {
+    const auth = Buffer.from(`${keyId}:${keySecret}`).toString('base64');
+    const res = await fetch(`${RAZORPAY_API_BASE}/orders`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Basic ${auth}`,
+      },
+      body: JSON.stringify({
+        amount: Math.round(params.amount * 100), // convert to paise
+        currency: params.currency || 'INR',
+        receipt: params.receipt || `rcpt_${Date.now()}`,
+        notes: params.notes || {},
+      }),
+    });
+
+    if (res.ok) {
+      return (await res.json()) as RazorpayOrderResponse;
+    }
+
+    const errJson = await res.json().catch(() => ({}));
+    const errDesc =
+      (errJson as { error?: { description?: string } })?.error?.description ||
+      `Razorpay order creation failed with status ${res.status}`;
+    throw new Error(errDesc);
+  }
+
+  // Realistic mock order for development & testing only
   const mockOrderId = `order_${Math.random().toString(36).substring(2, 16)}`;
   return {
     id: mockOrderId,
@@ -72,6 +76,40 @@ export async function createRazorpayOrder(
     attempts: 0,
     notes: params.notes || {},
     created_at: Math.floor(Date.now() / 1000),
+  };
+}
+
+export async function fetchRazorpayPayment(paymentId: string): Promise<{
+  id: string;
+  order_id?: string;
+  amount: number;
+  currency: string;
+  status: string;
+  captured?: boolean;
+} | null> {
+  const { keyId, keySecret } = getRazorpayKeys();
+  const hasLiveKeys = Boolean(
+    keyId && keySecret && !keyId.includes('demo') && !keySecret.includes('demo')
+  );
+  if (!hasLiveKeys) return null;
+
+  const auth = Buffer.from(`${keyId}:${keySecret}`).toString('base64');
+  const res = await fetch(`${RAZORPAY_API_BASE}/payments/${encodeURIComponent(paymentId)}`, {
+    method: 'GET',
+    headers: {
+      Authorization: `Basic ${auth}`,
+    },
+  });
+  if (!res.ok) {
+    throw new Error(`Failed to fetch Razorpay payment ${paymentId} (${res.status})`);
+  }
+  return (await res.json()) as {
+    id: string;
+    order_id?: string;
+    amount: number;
+    currency: string;
+    status: string;
+    captured?: boolean;
   };
 }
 
@@ -132,13 +170,18 @@ export async function refundRazorpayPayment(
   notes?: Record<string, string>
 ): Promise<{ success: boolean; refundId?: string; message?: string; error?: string }> {
   const { keyId, keySecret } = getRazorpayKeys();
+  const hasLiveKeys = Boolean(
+    keyId && keySecret && !keyId.includes('demo') && !keySecret.includes('demo')
+  );
 
-  if (
-    keyId &&
-    keySecret &&
-    !keyId.includes('demo') &&
-    !keySecret.includes('demo')
-  ) {
+  if (!hasLiveKeys && process.env.NODE_ENV === 'production') {
+    return {
+      success: false,
+      error: 'RAZORPAY_KEY_ID and RAZORPAY_KEY_SECRET must be configured in production.',
+    };
+  }
+
+  if (hasLiveKeys) {
     try {
       const auth = Buffer.from(`${keyId}:${keySecret}`).toString('base64');
       const body: Record<string, unknown> = {
@@ -148,7 +191,7 @@ export async function refundRazorpayPayment(
         body.amount = Math.round(amountInRupees * 100);
       }
 
-      const res = await fetch(`${RAZORPAY_API_BASE}/payments/${paymentId}/refund`, {
+      const res = await fetch(`${RAZORPAY_API_BASE}/payments/${encodeURIComponent(paymentId)}/refund`, {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
@@ -174,11 +217,13 @@ export async function refundRazorpayPayment(
         };
       }
     } catch (err) {
-      console.warn('[Razorpay] Refund API error:', err);
+      const msg = err instanceof Error ? err.message : 'Razorpay refund API error';
+      console.error('[Razorpay] Refund API error:', err);
+      return { success: false, error: msg };
     }
   }
 
-  // Realistic mock refund for dev/demo mode
+  // Realistic mock refund for dev/demo mode only
   const mockRefundId = `rfnd_${Math.random().toString(36).substring(2, 16)}`;
   return {
     success: true,

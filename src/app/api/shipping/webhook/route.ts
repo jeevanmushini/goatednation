@@ -66,8 +66,12 @@ export async function POST(req: NextRequest) {
       );
     }
 
-    const lookupKey = orderId || srOrderId || awbCode || shipmentId;
-    const existingOrder = await getOrderByIdFromNeon(lookupKey);
+    const candidateKeys = [orderId, srOrderId, awbCode, shipmentId].filter(Boolean);
+    let existingOrder = null;
+    for (const key of candidateKeys) {
+      existingOrder = await getOrderByIdFromNeon(key);
+      if (existingOrder) break;
+    }
 
     // Record raw event in shipping ledger without logging sensitive PII to console
     const record = recordShipmentEvent({
@@ -93,13 +97,22 @@ export async function POST(req: NextRequest) {
       timestamp: new Date().toISOString(),
     });
 
+    if (!existingOrder) {
+      return NextResponse.json({
+        received: true,
+        matched: false,
+        event: eventType,
+        record,
+      });
+    }
+
     // Normalize state safely (prevents 'UNDELIVERED' matching 'DELIVERED' or backwards transitions)
     const normalizedStatus = normalizeShiprocketOrderStatus(currentStatusRaw);
     let transitionApplied = false;
 
     if (normalizedStatus) {
-      if (!existingOrder || isOrderTransitionAllowed(existingOrder.status, normalizedStatus)) {
-        const targetId = existingOrder?.id || lookupKey;
+      if (isOrderTransitionAllowed(existingOrder.status, normalizedStatus)) {
+        const targetId = existingOrder.id;
         if (normalizedStatus === 'DELIVERED') {
           await markOrderDelivered(targetId).catch((err) => {
             console.warn('[Shiprocket Webhook] Failed to mark order delivered:', err);
@@ -109,17 +122,17 @@ export async function POST(req: NextRequest) {
         }
         await saveOrderToNeon({
           id: targetId,
-          awbCode: awbCode || existingOrder?.awbCode,
-          shipmentId: shipmentId || existingOrder?.shipmentId,
-          courierName: courierName || existingOrder?.courierName,
+          awbCode: awbCode || existingOrder.awbCode,
+          shipmentId: shipmentId || existingOrder.shipmentId,
+          courierName: courierName || existingOrder.courierName,
           trackingSyncedAt: new Date().toISOString(),
           lastShippingError: normalizedStatus === 'NDR' ? currentStatusRaw : '',
           status: normalizedStatus,
           items: [],
         }).catch(() => {});
-        transitionApplied = existingOrder?.status !== normalizedStatus;
+        transitionApplied = existingOrder.status !== normalizedStatus;
       }
-    } else if (existingOrder) {
+    } else {
       await saveOrderToNeon({
         id: existingOrder.id,
         awbCode: awbCode || existingOrder.awbCode,

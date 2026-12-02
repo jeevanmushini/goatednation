@@ -26,60 +26,83 @@ export async function POST(req: NextRequest) {
   try {
     const body: OrderCreateBody = await req.json();
 
-    let authoritativeAmount = body.amount;
+    if (!Array.isArray(body.items) || body.items.length === 0) {
+      return NextResponse.json(
+        { success: false, error: 'Cart items are required to create a payment order.' },
+        { status: 400 }
+      );
+    }
+
+    let authoritativeAmount = 0;
     let discountAmount = 0;
+    let shipping = 0;
     let appliedCouponCode: string | undefined;
     const resolvedItems: Array<Record<string, unknown>> = [];
 
-    // Server-side price & coupon calculation when items are provided (CPN-04)
-    if (Array.isArray(body.items) && body.items.length > 0) {
-      let catalog: Product[] = await getProductsFromNeon();
-      if (!catalog || catalog.length === 0) {
-        const cms = await getCmsDataFromNeon<{ products?: Product[] }>();
-        if (cms?.products) catalog = cms.products;
+    // Server-side price, stock & coupon calculation (CPN-04)
+    let catalog: Product[] = await getProductsFromNeon();
+    if (!catalog || catalog.length === 0) {
+      const cms = await getCmsDataFromNeon<{ products?: Product[] }>();
+      if (cms?.products) catalog = cms.products;
+    }
+
+    if (!catalog || catalog.length === 0) {
+      return NextResponse.json(
+        { success: false, error: 'Product catalog is temporarily unavailable. Please try again.' },
+        { status: 503 }
+      );
+    }
+
+    let subtotal = 0;
+    for (const item of body.items) {
+      const prod = catalog.find((p) => p.id === item.productId);
+      if (!prod) {
+        return NextResponse.json(
+          { success: false, error: `Invalid product in cart: ${item.productId}` },
+          { status: 400 }
+        );
       }
+      const qty = Math.max(1, Math.floor(Number(item.quantity || 1)));
+      if (prod.stockCount != null && Number(prod.stockCount) < qty) {
+        return NextResponse.json(
+          {
+            success: false,
+            error:
+              Number(prod.stockCount) <= 0
+                ? `${prod.title} is currently out of stock.`
+                : `Only ${prod.stockCount} units of ${prod.title} remaining.`,
+          },
+          { status: 400 }
+        );
+      }
+      subtotal += Number(prod.price) * qty;
+      resolvedItems.push({
+        productId: prod.id,
+        title: prod.title,
+        name: prod.title,
+        sku: `${prod.id}-${item.size || 'L'}`,
+        units: qty,
+        quantity: qty,
+        price: Number(prod.price),
+        sellingPrice: Number(prod.price),
+        size: item.size,
+        color: item.color,
+      });
+    }
 
-      if (catalog.length > 0) {
-        let subtotal = 0;
-        for (const item of body.items) {
-          const prod = catalog.find((p) => p.id === item.productId);
-          if (!prod) {
-            return NextResponse.json(
-              { success: false, error: `Invalid product in cart: ${item.productId}` },
-              { status: 400 }
-            );
-          }
-          const qty = Math.max(1, Math.floor(Number(item.quantity || 1)));
-          subtotal += Number(prod.price) * qty;
-          resolvedItems.push({
-            productId: prod.id,
-            title: prod.title,
-            name: prod.title,
-            sku: `${prod.id}-${item.size || 'L'}`,
-            units: qty,
-            quantity: qty,
-            price: Number(prod.price),
-            sellingPrice: Number(prod.price),
-            size: item.size,
-            color: item.color,
-          });
-        }
-
-        if (body.couponCode) {
-          const couponRes = await validateCouponInNeon(body.couponCode, subtotal);
-          if (couponRes.valid && couponRes.discountAmount) {
-            discountAmount = couponRes.discountAmount;
-            appliedCouponCode = couponRes.code;
-          }
-        }
-
-        const cmsData = await getCmsDataFromNeon<{ settings?: { freeShippingThreshold?: number; standardShippingRate?: number } }>();
-        const threshold = Number(cmsData?.settings?.freeShippingThreshold ?? 999);
-        const stdShipping = Number(cmsData?.settings?.standardShippingRate ?? 99);
-        const shipping = subtotal >= threshold ? 0 : stdShipping;
-        authoritativeAmount = Math.max(1, subtotal - discountAmount + shipping);
+    if (body.couponCode) {
+      const couponRes = await validateCouponInNeon(body.couponCode, subtotal);
+      if (couponRes.valid && couponRes.discountAmount) {
+        discountAmount = couponRes.discountAmount;
+        appliedCouponCode = couponRes.code;
       }
     }
+
+    const cmsData = await getCmsDataFromNeon<{ settings?: { freeShippingThreshold?: number; standardShippingRate?: number } }>();
+    const threshold = Number(cmsData?.settings?.freeShippingThreshold ?? 999);
+    const stdShipping = Number(cmsData?.settings?.standardShippingRate ?? 99);
+    shipping = subtotal >= threshold ? 0 : stdShipping;
+    authoritativeAmount = Math.max(1, subtotal - discountAmount + shipping);
 
     if (!authoritativeAmount || authoritativeAmount <= 0) {
       return NextResponse.json(
@@ -90,7 +113,7 @@ export async function POST(req: NextRequest) {
 
     const order = await createRazorpayOrder({
       amount: authoritativeAmount,
-      currency: body.currency || 'INR',
+      currency: 'INR',
       receipt: body.receipt,
       notes: body.notes,
     });
@@ -105,6 +128,7 @@ export async function POST(req: NextRequest) {
       items: resolvedItems,
       shippingAddress: body.shippingAddress || {},
       totalAmount: authoritativeAmount,
+      shippingCharge: shipping,
       discountAmount,
       couponCode: appliedCouponCode,
     }).catch((err) => {

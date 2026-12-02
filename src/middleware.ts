@@ -70,13 +70,11 @@ export async function middleware(request: NextRequest) {
       request.cookies.get('auth_token')?.value ||
       request.cookies.get('gn_auth_token')?.value;
 
-    if (process.env.NODE_ENV === 'production') {
-      const payload = token ? await verifyEdgeJwt(token) : null;
-      if (!payload || payload.role !== 'ADMIN') {
-        const loginUrl = new URL('/login', request.url);
-        loginUrl.searchParams.set('redirect', pathname);
-        return attachSecurityHeaders(NextResponse.redirect(loginUrl));
-      }
+    const payload = token ? await verifyEdgeJwt(token) : null;
+    if (!payload || payload.role !== 'ADMIN') {
+      const loginUrl = new URL('/login', request.url);
+      loginUrl.searchParams.set('redirect', pathname);
+      return attachSecurityHeaders(NextResponse.redirect(loginUrl));
     }
   }
 

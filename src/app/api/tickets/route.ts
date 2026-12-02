@@ -48,7 +48,7 @@ export async function POST(req: NextRequest) {
     }
 
     const id = `tick_${Date.now().toString(36)}_${Math.random().toString(36).substring(2, 6)}`;
-    const ticketNumber = `#GN-TK-${Math.floor(1000 + Math.random() * 9000)}`;
+    const ticketNumber = `#GN-TK-${Date.now().toString(36).slice(-4).toUpperCase()}${Math.floor(10 + Math.random() * 90)}`;
 
     const newTicket: Ticket = {
       id,

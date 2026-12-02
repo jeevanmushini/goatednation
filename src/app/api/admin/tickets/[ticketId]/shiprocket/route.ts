@@ -132,6 +132,13 @@ export async function POST(
         body.rescheduledDate || new Date(Date.now() + 86400000).toISOString().split('T')[0]
       );
 
+      if (!ndrRes.success) {
+        return NextResponse.json(
+          { success: false, error: ndrRes.error || 'Failed to submit NDR re-attempt to Shiprocket.' },
+          { status: 400 }
+        );
+      }
+
       // Post system event to thread
       const systemMsg: TicketMessage = {
         id: `msg_${Date.now().toString(36)}_${Math.random().toString(36).substring(2, 6)}`,
@@ -159,8 +166,14 @@ export async function POST(
       const orderId = ticket.orderId || body.orderId;
       if (orderId) {
         const orderRecord = await getOrderByIdFromNeon(orderId);
-        if (orderRecord?.shiprocketOrderId) {
-          await cancelShiprocketOrder([Number(orderRecord.shiprocketOrderId)]);
+        if (orderRecord?.shiprocketOrderId && /^\d+$/.test(String(orderRecord.shiprocketOrderId))) {
+          const srCancel = await cancelShiprocketOrder([Number(orderRecord.shiprocketOrderId)]);
+          if (!srCancel.success) {
+            return NextResponse.json(
+              { success: false, error: srCancel.error || 'Shiprocket rejected cancellation.' },
+              { status: 400 }
+            );
+          }
         }
         await updateOrderStatusInNeon(orderId, 'CANCELLED').catch(() => {});
       }

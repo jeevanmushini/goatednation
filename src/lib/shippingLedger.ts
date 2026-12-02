@@ -114,18 +114,27 @@ export function getShipmentRecord(key: string): ShipmentRecord | null {
 
 export async function getShipmentRecordAsync(key: string): Promise<ShipmentRecord | null> {
   const local = getShipmentRecord(key);
-  if (local) return local;
 
   try {
     const neonRecord = await getShippingOrderFromNeon<ShipmentRecord>(key);
     if (neonRecord) {
       const ledger = readLedger();
       const canonicalKey = neonRecord.orderId || key;
-      ledger[canonicalKey] = neonRecord;
-      return neonRecord;
+      const merged: ShipmentRecord = local
+        ? {
+            ...local,
+            ...neonRecord,
+            history:
+              (neonRecord.history?.length || 0) >= (local.history?.length || 0)
+                ? neonRecord.history
+                : local.history,
+          }
+        : neonRecord;
+      ledger[canonicalKey] = merged;
+      return merged;
     }
   } catch (err) {
     console.warn('[ShipmentLedger] Failed to retrieve shipping record from Neon:', err);
   }
-  return null;
+  return local;
 }

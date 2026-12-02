@@ -24,7 +24,7 @@ export const PincodeChecker: React.FC = () => {
       const res = await fetch('/api/shipping/serviceability', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ pincode }),
+        body: JSON.stringify({ pincode, cod: 1 }),
       });
       const data = await res.json();
       if (data.success) {

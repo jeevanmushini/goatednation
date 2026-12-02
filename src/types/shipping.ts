@@ -59,7 +59,7 @@ export interface TrackingResponse {
   awbCode: string;
   orderId: string;
   courierName: string;
-  currentStatus: 'ORDER_PLACED' | 'MANIFESTED' | 'IN_TRANSIT' | 'OUT_FOR_DELIVERY' | 'DELIVERED';
+  currentStatus: 'ORDER_PLACED' | 'MANIFESTED' | 'IN_TRANSIT' | 'OUT_FOR_DELIVERY' | 'NDR' | 'DELIVERED' | 'RTO' | 'CANCELLED';
   estimatedDelivery: string;
   origin: string;
   destination: string;

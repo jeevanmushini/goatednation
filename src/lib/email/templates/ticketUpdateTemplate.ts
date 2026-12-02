@@ -1,4 +1,4 @@
-import { renderEmailLayout } from './baseTemplate';
+import { renderEmailLayout, escapeHtml } from './baseTemplate';
 import { Ticket } from '../../../types/ticket';
 import { generateTicketAccessToken } from '../../ticketSecurity';
 
@@ -21,10 +21,13 @@ export function getTicketUpdateEmailHtml({
   returnAwb,
 }: TicketUpdateEmailParams): string {
   const appUrl = process.env.NEXT_PUBLIC_APP_URL || process.env.SITE_URL || 'https://goatednation.com';
-  const customerName = ticket.customerName.toUpperCase();
+  const customerName = escapeHtml(ticket.customerName.toUpperCase());
+  const safeSenderName = escapeHtml(senderName);
+  const safeMessageText = escapeHtml(messageText).replace(/\n/g, '<br>');
+  const safeTicketNumber = escapeHtml(ticket.ticketNumber);
   const token = generateTicketAccessToken(ticket.id, ticket.customerEmail);
   const ticketUrl = `${appUrl}/support/${ticket.id}?token=${token}`;
-  const displayStatus = (newStatus || ticket.status).replace(/_/g, ' ').toUpperCase();
+  const displayStatus = escapeHtml((newStatus || ticket.status).replace(/_/g, ' ').toUpperCase());
 
   const content = `
     <!-- Top Header -->
@@ -39,7 +42,7 @@ export function getTicketUpdateEmailHtml({
       <tr>
         <td style="padding-bottom: 16px;">
           <h1 style="margin: 0; font-family: 'Courier New', Courier, monospace; font-size: 20px; font-weight: 800; letter-spacing: 0.08em; text-transform: uppercase; color: #000000; line-height: 1.3;">
-            UPDATE ON TICKET ${ticket.ticketNumber}
+            UPDATE ON TICKET ${safeTicketNumber}
           </h1>
         </td>
       </tr>
@@ -68,10 +71,10 @@ export function getTicketUpdateEmailHtml({
       <tr>
         <td style="padding: 20px;">
           <div style="font-family: 'Courier New', Courier, monospace; font-size: 10px; font-weight: 700; color: #666666; text-transform: uppercase; letter-spacing: 0.2em; margin-bottom: 8px;">
-            MESSAGE FROM ${senderName}:
+            MESSAGE FROM ${safeSenderName}:
           </div>
           <div style="font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; font-size: 14px; line-height: 1.6; color: #111111; white-space: pre-wrap;">
-            ${messageText}
+            ${safeMessageText}
           </div>
         </td>
       </tr>

@@ -1,11 +1,12 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { requireAdmin } from '@/lib/auth/adminAuth';
-import { getOrderByIdFromNeon, saveOrderToNeon } from '@/lib/db/neon';
+import { getOrderByIdFromNeon, saveOrderToNeon, markOrderDelivered } from '@/lib/db/neon';
 import {
   createShiprocketOrder,
   checkPincodeServiceability,
   assignAWB,
   getShiprocketOrderById,
+  isCodOrder,
 } from '@/lib/shiprocket';
 
 export async function POST(
@@ -24,6 +25,7 @@ export async function POST(
 
     const addr = (order.shippingAddress || {}) as Record<string, string>;
     const items = (order.items || []) as Array<Record<string, unknown>>;
+    const orderIsCod = isCodOrder(order);
 
     // If order already exists in Shiprocket, refresh its live AWB / status instead of duplicating it
     if (order.shiprocketOrderId) {
@@ -33,7 +35,7 @@ export async function POST(
       const resolvedShipmentId = existingSr.shipmentId ? String(existingSr.shipmentId) : order.shipmentId;
 
       if (!awbCode && existingSr.shipmentId && addr.pincode) {
-        const isCod = addr.paymentMethod === 'COD' ? 1 : 0;
+        const isCod = orderIsCod ? 1 : 0;
         const svc = await checkPincodeServiceability(addr.pincode, undefined, isCod);
         const picked =
           svc.availableCouriers?.find((c) => !isCod || c.codAvailable) || svc.recommendedCourier;
@@ -58,6 +60,10 @@ export async function POST(
         else if (srUpper.includes('RTO')) updatedStatus = 'RTO';
       }
 
+      if (updatedStatus === 'DELIVERED') {
+        await markOrderDelivered(order.id).catch(() => {});
+      }
+
       await saveOrderToNeon({
         id: order.id,
         shipmentId: resolvedShipmentId,
@@ -79,6 +85,13 @@ export async function POST(
       });
     }
 
+    if (['CANCELLED', 'REFUNDED', 'DELIVERED', 'RETURN_REQUESTED', 'RTO'].includes((order.status || '').toUpperCase())) {
+      return NextResponse.json(
+        { success: false, error: `Cannot book a new Shiprocket shipment for an order in ${order.status} state.` },
+        { status: 400 }
+      );
+    }
+
     if (!addr.pincode || items.length === 0) {
       return NextResponse.json(
         { success: false, error: 'Order is missing shipping address or items required for Shiprocket sync.' },
@@ -86,6 +99,7 @@ export async function POST(
       );
     }
 
+    const shippingFee = Number(order.shippingCharge || 0);
     const shiprocketOrder = await createShiprocketOrder({
       orderId: order.id,
       orderDate: order.createdAt || new Date().toISOString(),
@@ -96,9 +110,9 @@ export async function POST(
       city: addr.city || '',
       state: addr.state || '',
       pincode: addr.pincode || '',
-      paymentMethod: addr.paymentMethod === 'COD' ? 'COD' : 'Prepaid',
-      subtotal: Number(order.totalAmount || 0) + Number(order.discountAmount || 0),
-      shippingCharge: 0,
+      paymentMethod: orderIsCod ? 'COD' : 'Prepaid',
+      subtotal: Math.max(1, Number(order.totalAmount || 0) + Number(order.discountAmount || 0) - shippingFee),
+      shippingCharge: shippingFee,
       discount: Number(order.discountAmount || 0),
       couponCode: order.couponCode,
       items: items.map((i) => ({
@@ -126,7 +140,7 @@ export async function POST(
     let awbCode = shiprocketOrder.awbCode || order.awbCode || '';
     let courierName = shiprocketOrder.courierName || order.courierName || '';
     if (!awbCode && shiprocketOrder.shipmentId) {
-      const isCod = addr.paymentMethod === 'COD' ? 1 : 0;
+      const isCod = orderIsCod ? 1 : 0;
       const svc = await checkPincodeServiceability(addr.pincode, undefined, isCod);
       const picked =
         svc.availableCouriers?.find((c) => !isCod || c.codAvailable) || svc.recommendedCourier;

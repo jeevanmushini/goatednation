@@ -1,4 +1,4 @@
-import { renderEmailLayout } from './baseTemplate';
+import { renderEmailLayout, escapeHtml } from './baseTemplate';
 
 export interface RefundConfirmationParams {
   customerName: string;
@@ -41,7 +41,7 @@ export function getRefundConfirmationEmailHtml(params: RefundConfirmationParams)
         FINANCIAL CREDIT NOTE
       </h1>
       <p style="font-family: 'Courier New', Courier, monospace; font-size: 12px; color: #666666; margin: 0;">
-        Order #${orderId} &bull; Issued to ${customerName.toUpperCase()} on ${issueDate}
+        Order #${escapeHtml(orderId)} &bull; Issued to ${escapeHtml(customerName.toUpperCase())} on ${issueDate}
       </p>
     </div>
 
@@ -66,15 +66,15 @@ export function getRefundConfirmationEmailHtml(params: RefundConfirmationParams)
       <table width="100%" border="0" cellpadding="0" cellspacing="0" style="font-family: 'Courier New', Courier, monospace; font-size: 11px;">
         <tr>
           <td style="color: #666666; padding: 6px 0;">RAZORPAY GATEWAY REFUND ID:</td>
-          <td align="right" style="color: #000000; font-weight: 700;">${refundId}</td>
+          <td align="right" style="color: #000000; font-weight: 700;">${escapeHtml(refundId)}</td>
         </tr>
         <tr>
           <td style="color: #666666; padding: 6px 0;">ORIGINAL ORDER NUMBER:</td>
-          <td align="right" style="color: #000000; font-weight: 700;">#${orderId}</td>
+          <td align="right" style="color: #000000; font-weight: 700;">#${escapeHtml(orderId)}</td>
         </tr>
         <tr>
           <td style="color: #666666; padding: 6px 0;">DESTINATION ACCOUNT:</td>
-          <td align="right" style="color: #000000; font-weight: 700;">${paymentMethod}</td>
+          <td align="right" style="color: #000000; font-weight: 700;">${escapeHtml(paymentMethod)}</td>
         </tr>
         <tr>
           <td style="color: #666666; padding: 6px 0;">REASON FOR CREDIT:</td>

@@ -118,7 +118,7 @@ export async function POST(
         name: String(i.name || i.title || 'Apparel Item'),
         sku: String(i.sku || i.productId || 'GN-RETURN'),
         units: Number(i.units || i.quantity || 1),
-        sellingPrice: Number(i.sellingPrice || i.price || order.totalAmount || 999),
+        sellingPrice: Number(i.sellingPrice || i.price || 999),
       })),
     });
 
@@ -133,7 +133,13 @@ export async function POST(
     }
 
     const returnAwb = returnRes.awbCode || 'RET-PENDING';
-    await updateOrderStatusInNeon(order.id, 'RETURN_REQUESTED');
+    const statusUpdated = await updateOrderStatusInNeon(order.id, 'RETURN_REQUESTED');
+    if (!statusUpdated) {
+      return NextResponse.json(
+        { success: false, error: 'Reverse pickup booked, but failed to update order status in database.' },
+        { status: 500 }
+      );
+    }
 
     recordShipmentEvent({
       orderId: order.id,
@@ -148,7 +154,7 @@ export async function POST(
     const firstItem = items[0] || {};
     const ticket: Ticket = {
       id: `tick_${Date.now().toString(36)}_${Math.random().toString(36).substring(2, 6)}`,
-      ticketNumber: `#GN-TK-${Math.floor(1000 + Math.random() * 9000)}`,
+      ticketNumber: `#GN-TK-${Date.now().toString(36).slice(-4).toUpperCase()}${Math.floor(10 + Math.random() * 90)}`,
       customerName: addr.customerName || addr.name || auth.payload.name || 'Customer',
       customerEmail: order.userEmail || callerEmail,
       customerPhone: addr.phone || undefined,

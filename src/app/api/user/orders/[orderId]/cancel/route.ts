@@ -3,6 +3,9 @@ import { requireAuth } from '@/lib/auth/adminAuth';
 import {
   getOrderByIdFromNeon,
   updateOrderStatusInNeon,
+  claimOrderCancelling,
+  restoreProductStock,
+  saveOrderToNeon,
 } from '@/lib/db/neon';
 import { cancelShiprocketOrder } from '@/lib/shiprocket';
 import { refundRazorpayPayment } from '@/lib/razorpay';
@@ -62,16 +65,27 @@ export async function POST(
     const body = await req.json().catch(() => ({}));
     const reason = String(body.reason || 'Cancelled by customer before delivery').trim();
 
+    // Atomically lock order to CANCELLING to prevent duplicate concurrent refunds
+    const claimed = await claimOrderCancelling(order.id);
+    if (!claimed) {
+      return NextResponse.json(
+        { success: false, error: 'Order cancellation is already in progress or completed.' },
+        { status: 409 }
+      );
+    }
+
     // Cancel shipment in Shiprocket if booked
     if (order.shiprocketOrderId && /^\d+$/.test(String(order.shiprocketOrderId))) {
       const srCancel = await cancelShiprocketOrder([Number(order.shiprocketOrderId)]);
-      if (!srCancel.success && (statusUpper === 'IN_TRANSIT' || statusUpper === 'OUT_FOR_DELIVERY')) {
+      if (!srCancel.success) {
+        // Restore previous status so customer isn't stuck in CANCELLING
+        await updateOrderStatusInNeon(order.id, statusUpper).catch(() => {});
+        const msg =
+          statusUpper === 'IN_TRANSIT' || statusUpper === 'OUT_FOR_DELIVERY'
+            ? 'Your parcel is already out with the courier and cannot be stopped mid-transit. Please refuse delivery at your doorstep—once it returns to us, any prepaid amount will be refunded automatically.'
+            : srCancel.error || 'Could not cancel shipment with courier. Please try again or contact support.';
         return NextResponse.json(
-          {
-            success: false,
-            error:
-              'Your parcel is already out with the courier and cannot be stopped mid-transit. Please refuse delivery at your doorstep—once it returns to us, any prepaid amount will be refunded automatically.',
-          },
+          { success: false, error: msg },
           { status: 400 }
         );
       }
@@ -86,13 +100,39 @@ export async function POST(
         order.totalAmount,
         { orderId: order.id, reason }
       );
-      if (refundRes.success) {
-        refundId = refundRes.refundId;
-        finalStatus = 'REFUNDED';
+      if (!refundRes.success) {
+        await updateOrderStatusInNeon(order.id, 'CANCELLED').catch(() => {});
+        return NextResponse.json(
+          {
+            success: false,
+            error:
+              refundRes.error ||
+              'Order shipment was cancelled, but automatic Razorpay refund failed. Please contact support with your Order ID for manual refund.',
+          },
+          { status: 502 }
+        );
       }
+      refundId = refundRes.refundId;
+      finalStatus = 'REFUNDED';
     }
 
-    await updateOrderStatusInNeon(order.id, finalStatus);
+    await saveOrderToNeon({
+      id: order.id,
+      status: finalStatus,
+      refundId,
+      refundAmount: refundId ? Number(order.totalAmount || 0) : undefined,
+      refundStatus: refundId ? 'processed' : undefined,
+      items: [],
+    });
+
+    const orderItems = (order.items || []) as Array<{ productId?: string; quantity?: number; units?: number }>;
+    if (orderItems.length > 0) {
+      await restoreProductStock(
+        orderItems
+          .filter((i) => i.productId)
+          .map((i) => ({ productId: String(i.productId), quantity: Number(i.quantity || i.units || 1) }))
+      ).catch(() => {});
+    }
 
     recordShipmentEvent({
       orderId: order.id,

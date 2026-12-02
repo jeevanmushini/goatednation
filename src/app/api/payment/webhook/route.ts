@@ -5,9 +5,21 @@ import {
   getOrderByIdFromNeon,
   markCheckoutRecovered,
   incrementCouponUsageInNeon,
+  claimOrderPaidTransition,
+  claimOrderCouponCounted,
+  decrementProductStock,
 } from '../../../../lib/db/neon';
 import { createShiprocketOrder } from '../../../../lib/shiprocket';
 import { recordShipmentEvent } from '../../../../lib/shippingLedger';
+
+function safeJsonParse<T>(raw: unknown, fallback: T): T {
+  if (typeof raw !== 'string' || !raw.trim()) return fallback;
+  try {
+    return JSON.parse(raw) as T;
+  } catch {
+    return fallback;
+  }
+}
 
 export async function POST(req: NextRequest) {
   try {
@@ -44,40 +56,97 @@ export async function POST(req: NextRequest) {
       );
     }
 
-    const payload = JSON.parse(rawBody);
-    console.log(`[Razorpay Webhook] Received event: ${payload.event}`);
+    let payload: Record<string, unknown>;
+    try {
+      payload = JSON.parse(rawBody) as Record<string, unknown>;
+    } catch {
+      return NextResponse.json(
+        { success: false, error: 'Malformed JSON payload' },
+        { status: 400 }
+      );
+    }
+
+    const event = String(payload.event || '');
+    console.log(`[Razorpay Webhook] Received event: ${event}`);
+
+    const webhookPayload = (payload.payload || {}) as Record<string, { entity?: Record<string, unknown> }>;
 
     // Handle payment.captured and order.paid (BUG-04 & PROD-04)
-    if (payload.event === 'payment.captured' || payload.event === 'order.paid') {
-      const paymentEntity = payload.payload?.payment?.entity;
-      const orderId = paymentEntity?.order_id || `ord_${Date.now()}`;
-      const paymentId = paymentEntity?.id;
+    if (event === 'payment.captured' || event === 'order.paid') {
+      const paymentEntity = webhookPayload.payment?.entity as
+        | {
+            id?: string;
+            order_id?: string;
+            email?: string;
+            amount?: number;
+            currency?: string;
+            notes?: { items?: string; address?: string };
+          }
+        | undefined;
+      const orderId = paymentEntity?.order_id;
+      if (!orderId) {
+        return NextResponse.json({ status: 'ignored', reason: 'missing order_id' });
+      }
+      if (paymentEntity?.currency && paymentEntity.currency !== 'INR') {
+        return NextResponse.json(
+          { success: false, error: 'Unsupported payment currency' },
+          { status: 400 }
+        );
+      }
+      const paymentId = paymentEntity?.id || '';
       const email = paymentEntity?.email || '';
       const amount = paymentEntity?.amount ? paymentEntity.amount / 100 : 0;
 
       console.log(`[Razorpay Webhook] Payment verified: orderId=${orderId}, paymentId=${paymentId}, email=${email}`);
 
-      // Persist order details to Neon Postgres database
       const existing = await getOrderByIdFromNeon(orderId);
-      await saveOrderToNeon({
-        id: orderId,
-        userEmail: email || existing?.userEmail,
-        razorpayOrderId: paymentEntity?.order_id,
-        razorpayPaymentId: paymentId,
-        status: 'PAID',
-        items: paymentEntity?.notes?.items ? JSON.parse(paymentEntity.notes.items) : [],
-        shippingAddress: paymentEntity?.notes?.address ? JSON.parse(paymentEntity.notes.address) : {},
-        totalAmount: amount,
-      }).catch((err) => {
-        console.warn('[Razorpay Webhook] Failed to record order in Neon:', err);
-      });
+      if (existing?.totalAmount && Math.abs(existing.totalAmount - amount) > 1) {
+        console.error(`[Razorpay Webhook] Amount mismatch for ${orderId}: expected ${existing.totalAmount}, got ${amount}`);
+        return NextResponse.json(
+          { success: false, error: 'Order amount mismatch' },
+          { status: 400 }
+        );
+      }
+
+      let didTransitionToPaid = false;
+      if (existing) {
+        didTransitionToPaid = await claimOrderPaidTransition(orderId, paymentId);
+      } else {
+        await saveOrderToNeon({
+          id: orderId,
+          userEmail: email || undefined,
+          razorpayOrderId: orderId,
+          razorpayPaymentId: paymentId,
+          status: 'PAID',
+          items: safeJsonParse(paymentEntity?.notes?.items, []),
+          shippingAddress: safeJsonParse(paymentEntity?.notes?.address, {}),
+          totalAmount: amount,
+        }).catch((err) => {
+          console.warn('[Razorpay Webhook] Failed to record order in Neon:', err);
+        });
+        didTransitionToPaid = true;
+      }
 
       const order = await getOrderByIdFromNeon(orderId);
+      if (didTransitionToPaid && order) {
+        const orderItems = (order.items || []) as Array<{ productId?: string; quantity?: number; units?: number }>;
+        if (orderItems.length > 0) {
+          await decrementProductStock(
+            orderItems
+              .filter((i) => i.productId)
+              .map((i) => ({ productId: String(i.productId), quantity: Number(i.quantity || i.units || 1) }))
+          ).catch((err) => console.warn('[Razorpay Webhook] Stock decrement failed:', err));
+        }
+      }
+
       if (order?.userEmail) {
         await markCheckoutRecovered(order.userEmail).catch(() => {});
       }
-      if (order?.couponCode && existing?.status !== 'PAID' && existing?.status !== 'CONFIRMED') {
-        await incrementCouponUsageInNeon(order.couponCode).catch(() => {});
+      if (order?.couponCode) {
+        const claimedCoupon = await claimOrderCouponCounted(order.id).catch(() => false);
+        if (claimedCoupon) {
+          await incrementCouponUsageInNeon(order.couponCode).catch(() => {});
+        }
       }
 
       // Idempotent server-side Shiprocket booking if not already manifested (SHIP-06)
@@ -85,6 +154,7 @@ export async function POST(req: NextRequest) {
       if (order && !order.shiprocketOrderId && addr.pincode && (order.items?.length || 0) > 0) {
         try {
           const itemsList = (order.items || []) as Array<Record<string, unknown>>;
+          const shippingFee = Number(order.shippingCharge || 0);
           const sr = await createShiprocketOrder({
             orderId: order.id,
             orderDate: order.createdAt || new Date().toISOString(),
@@ -96,8 +166,8 @@ export async function POST(req: NextRequest) {
             state: addr.state || '',
             pincode: addr.pincode,
             paymentMethod: 'Prepaid',
-            subtotal: Number(order.totalAmount || 0) + Number(order.discountAmount || 0),
-            shippingCharge: 0,
+            subtotal: Math.max(1, Number(order.totalAmount || 0) + Number(order.discountAmount || 0) - shippingFee),
+            shippingCharge: shippingFee,
             discount: Number(order.discountAmount || 0),
             couponCode: order.couponCode,
             items: itemsList.map((i) => ({
@@ -133,6 +203,35 @@ export async function POST(req: NextRequest) {
         } catch (srErr) {
           console.warn('[Razorpay Webhook] Shiprocket fallback notice:', srErr);
         }
+      }
+    } else if (event === 'payment.failed') {
+      const paymentEntity = webhookPayload.payment?.entity as { order_id?: string } | undefined;
+      const orderId = paymentEntity?.order_id;
+      if (orderId) {
+        const existing = await getOrderByIdFromNeon(orderId);
+        if (existing && existing.status === 'PENDING') {
+          await saveOrderToNeon({
+            id: orderId,
+            status: 'PAYMENT_FAILED',
+            items: [],
+          }).catch(() => {});
+        }
+      }
+    } else if (event === 'refund.processed' || event === 'refund.created') {
+      const refundEntity = webhookPayload.refund?.entity as
+        | { id?: string; payment_id?: string; amount?: number; status?: string; notes?: { orderId?: string } }
+        | undefined;
+      const paymentEntity = webhookPayload.payment?.entity as { order_id?: string } | undefined;
+      const orderId = paymentEntity?.order_id || refundEntity?.notes?.orderId;
+      if (orderId && refundEntity?.id) {
+        await saveOrderToNeon({
+          id: orderId,
+          status: event === 'refund.processed' ? 'REFUNDED' : 'REFUND_INITIATED',
+          refundId: refundEntity.id,
+          refundAmount: refundEntity.amount ? refundEntity.amount / 100 : undefined,
+          refundStatus: refundEntity.status || (event === 'refund.processed' ? 'processed' : 'created'),
+          items: [],
+        }).catch(() => {});
       }
     }
 

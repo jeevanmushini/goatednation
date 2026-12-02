@@ -281,7 +281,12 @@ export const CheckoutModal: React.FC<CheckoutModalProps> = ({ isOpen, onClose })
       // 3. If real Razorpay key configured, launch official Razorpay Checkout popup (never fall through to demo!)
       if (isLiveKey) {
         const loaded = await loadRazorpayScript();
-        const RazorpayGlobal = (window as unknown as { Razorpay?: new (opts: unknown) => { open: () => void } }).Razorpay;
+        const RazorpayGlobal = (window as unknown as {
+          Razorpay?: new (opts: unknown) => {
+            open: () => void;
+            on?: (event: string, cb: (resp: { error?: { description?: string } }) => void) => void;
+          };
+        }).Razorpay;
 
         if (!loaded || !RazorpayGlobal) {
           throw new Error('Failed to load Razorpay Checkout SDK. Please check your connection or disable ad-blockers.');
@@ -321,7 +326,18 @@ export const CheckoutModal: React.FC<CheckoutModalProps> = ({ isOpen, onClose })
 
               const verifyData = await verifyRes.json();
               if (verifyData.success) {
-                await dispatchShiprocket(response.razorpay_order_id);
+                if (typeof window !== 'undefined') {
+                  sessionStorage.removeItem('gn_abandoned_cart_id');
+                }
+                clearCart();
+                try {
+                  await dispatchShiprocket(response.razorpay_order_id);
+                } catch {
+                  setOrderId(response.razorpay_order_id);
+                  setAwbCode('Pending Assignment');
+                  setCourierName('Shiprocket Express');
+                  setStep('success');
+                }
               } else {
                 setCheckoutError(`Payment verification failed: ${verifyData.error || 'Invalid signature'}`);
               }
@@ -339,6 +355,14 @@ export const CheckoutModal: React.FC<CheckoutModalProps> = ({ isOpen, onClose })
               setStatusMessage('');
             },
           },
+        });
+
+        rzpInstance.on?.('payment.failed', (failResp) => {
+          setLoading(false);
+          setStatusMessage('');
+          setCheckoutError(
+            failResp?.error?.description || 'Payment failed in Razorpay. No amount was captured.'
+          );
         });
 
         rzpInstance.open();
@@ -361,6 +385,10 @@ export const CheckoutModal: React.FC<CheckoutModalProps> = ({ isOpen, onClose })
         throw new Error(verifyData.error || 'Demo payment verification failed');
       }
 
+      if (typeof window !== 'undefined') {
+        sessionStorage.removeItem('gn_abandoned_cart_id');
+      }
+      clearCart();
       await dispatchShiprocket(finalOrderId);
     } catch (err) {
       console.error('Checkout processing error:', err);

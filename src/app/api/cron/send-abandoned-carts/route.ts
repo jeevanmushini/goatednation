@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { getPendingAbandonedCarts, markAbandonedCartEmailSent } from '../../../../lib/db/neon';
 import { sendAbandonedCartEmail } from '../../../../lib/email/mailer';
+import { signCartRecoveryToken } from '../../../../lib/auth/jwt';
 
 /**
  * Abandoned Cart Recovery Dispatcher
@@ -19,10 +20,10 @@ async function handleDispatch(req: NextRequest) {
   try {
     const authHeader = req.headers.get('authorization');
     const cronSecret = process.env.CRON_SECRET;
-    if (process.env.NODE_ENV === 'production' && !cronSecret) {
-      return NextResponse.json({ error: 'CRON_SECRET is not configured in production' }, { status: 500 });
+    if (!cronSecret) {
+      return NextResponse.json({ error: 'CRON_SECRET is not configured' }, { status: 500 });
     }
-    if (cronSecret && authHeader !== `Bearer ${cronSecret}`) {
+    if (authHeader !== `Bearer ${cronSecret}`) {
       return NextResponse.json({ error: 'Unauthorized cron trigger' }, { status: 401 });
     }
 
@@ -33,7 +34,8 @@ async function handleDispatch(req: NextRequest) {
     for (const cart of pendingCarts) {
       if (!cart.email) continue;
 
-      const restoreCartUrl = `${appUrl}/cart?restore=${cart.id}`;
+      const token = signCartRecoveryToken(cart.id);
+      const restoreCartUrl = `${appUrl}/cart?restore=${encodeURIComponent(cart.id)}&token=${token}`;
 
       try {
         await sendAbandonedCartEmail({

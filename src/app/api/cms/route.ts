@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { revalidatePath } from 'next/cache';
 import { getPublishedCmsData, savePublishedCmsData, PublishedCmsData } from '../../../lib/cms/serverCms';
-import { verifyJwt } from '../../../lib/auth/jwt';
+import { requireAdmin } from '../../../lib/auth/adminAuth';
 
 export async function GET() {
   try {
@@ -27,25 +27,10 @@ export async function GET() {
 
 export async function POST(req: NextRequest) {
   try {
-    // Enforce Administrator Authorization (Cookie or Bearer Token)
-    const cookieToken =
-      req.cookies.get('auth_token')?.value ||
-      req.cookies.get('gn_auth_token')?.value;
-    const headerToken = req.headers.get('authorization')?.replace(/^Bearer\s+/i, '');
-    const token = headerToken || cookieToken;
-    const payload = token ? verifyJwt(token) : null;
-
-    if (!payload || payload.role !== 'ADMIN') {
-      const isLocalDev =
-        process.env.NODE_ENV !== 'production' &&
-        (req.nextUrl.hostname === 'localhost' || req.nextUrl.hostname === '127.0.0.1');
-
-      if (!isLocalDev) {
-        return NextResponse.json(
-          { success: false, error: 'Unauthorized: Administrator clearance required to publish CMS data.' },
-          { status: 401 }
-        );
-      }
+    // Enforce Administrator Authorization + DB role verification
+    const auth = await requireAdmin(req);
+    if (!auth.authorized) {
+      return auth.response;
     }
 
     const body = (await req.json()) as Partial<PublishedCmsData>;

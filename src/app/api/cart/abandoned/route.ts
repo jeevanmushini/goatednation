@@ -1,5 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { upsertAbandonedCheckout, getAbandonedCartById } from '../../../../lib/db/neon';
+import { signCartRecoveryToken, verifyCartRecoveryToken, verifyJwt } from '../../../../lib/auth/jwt';
+import { extractBearerOrCookieToken } from '../../../../lib/auth/adminAuth';
 
 /**
  * Capture or Restore Abandoned Checkout Sessions
@@ -38,6 +40,7 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({
       success: true,
       cartId,
+      recoveryToken: signCartRecoveryToken(cartId),
       message: 'Cart intent captured for recovery.',
     });
   } catch (error: unknown) {
@@ -50,6 +53,7 @@ export async function POST(req: NextRequest) {
 export async function GET(req: NextRequest) {
   try {
     const cartId = req.nextUrl.searchParams.get('id');
+    const recoveryToken = req.nextUrl.searchParams.get('token') || req.nextUrl.searchParams.get('sig') || '';
 
     if (!cartId) {
       return NextResponse.json(
@@ -63,6 +67,20 @@ export async function GET(req: NextRequest) {
       return NextResponse.json(
         { success: false, error: 'Abandoned cart session expired or not found.' },
         { status: 404 }
+      );
+    }
+
+    const authToken = extractBearerOrCookieToken(req);
+    const session = authToken ? verifyJwt(authToken) : null;
+    const isOwnerOrAdmin =
+      session &&
+      (session.role === 'ADMIN' ||
+        session.email.toLowerCase().trim() === (cart.email || '').toLowerCase().trim());
+
+    if (!isOwnerOrAdmin && !verifyCartRecoveryToken(cartId, recoveryToken)) {
+      return NextResponse.json(
+        { success: false, error: 'Valid recovery token or account authentication required.' },
+        { status: 401 }
       );
     }
 
