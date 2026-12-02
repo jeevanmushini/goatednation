@@ -5,17 +5,20 @@ import Image from 'next/image';
 import Link from 'next/link';
 import { useCartStore } from '../../stores/cartStore';
 import { useCmsStore } from '../../lib/cms/cmsStore';
-import { Product } from '../../types/product';
+import { Product, ProductSize, ProductColor } from '../../types/product';
 
 interface ZeninProduct {
   id: string;
   slug: string;
   title: string;
+  anime: string;
   price: number;
   originalPrice: number;
   badge: string;
   images: [string, string];
   category: string;
+  sizes: ProductSize[];
+  colors: ProductColor[];
 }
 
 interface ZeninNewArrivalsProps {
@@ -72,6 +75,7 @@ export const ZeninNewArrivals: React.FC<ZeninNewArrivalsProps> = ({ initialProdu
       id: p.id,
       slug: p.slug,
       title: p.title,
+      anime: p.anime || 'Tokyo Editorial',
       price: p.price,
       originalPrice: p.originalPrice || Math.round(p.price * 1.4),
       badge: p.badge || (p.isNewDrop ? 'NEW DROP' : 'FEATURED'),
@@ -80,24 +84,25 @@ export const ZeninNewArrivals: React.FC<ZeninNewArrivalsProps> = ({ initialProdu
         p.images[1] || p.images[0] || '/images/placeholder-product.svg',
       ] as [string, string],
       category: p.category,
+      sizes: p.sizes && p.sizes.length > 0 ? p.sizes : ['L'],
+      colors: p.colors && p.colors.length > 0 ? p.colors : [{ name: 'Onyx Black', hex: '#111111', class: 'bg-[#111111]' }],
     }));
   }, [activeProducts]);
 
   const handleQuickAdd = (p: ZeninProduct, e: React.MouseEvent) => {
     e.preventDefault();
     e.stopPropagation();
-    const rawP = p as unknown as { anime?: string; sizes?: string[]; colors?: Array<{ name: string }> };
     addItem(
       {
         productId: p.id,
         slug: p.slug,
         title: p.title,
-        anime: rawP.anime || 'Tokyo Editorial',
+        anime: p.anime,
         price: p.price,
         originalPrice: p.originalPrice,
         image: p.images[0] || '/images/placeholder-product.svg',
-        size: ((rawP.sizes && rawP.sizes[0]) || 'L') as 'S' | 'M' | 'L' | 'XL' | 'XXL',
-        color: (rawP.colors && rawP.colors[0]?.name) || 'Onyx Black',
+        size: p.sizes[0] || 'L',
+        color: p.colors[0]?.name || 'Onyx Black',
         quantity: 1,
       },
       true

@@ -3,6 +3,7 @@
 import React, { useState, useEffect, useRef, useCallback, useMemo } from 'react';
 import Image from 'next/image';
 import Link from 'next/link';
+import { useRouter } from 'next/navigation';
 import { ChevronLeft, ChevronRight } from 'lucide-react';
 import { useCmsStore } from '../../lib/cms/cmsStore';
 import { CmsStackCardItem } from '../../types/cms';
@@ -56,6 +57,7 @@ const STACK_ITEMS: CardStackItem[] = [
 ];
 
 export const ZeninCategory3DStack: React.FC<ZeninCategory3DStackProps> = ({ initialCards }) => {
+  const router = useRouter();
   const [activeIndex, setActiveIndex] = useState(0);
   const [isMobile, setIsMobile] = useState(false);
   const [isDragging, setIsDragging] = useState(false);
@@ -245,12 +247,21 @@ export const ZeninCategory3DStack: React.FC<ZeninCategory3DStackProps> = ({ init
               const opacity = isCenter ? 1 : isMobile ? 0.5 : 0.6;
               const zIndex = 20 - Math.abs(normalizedOffset);
 
+              const resolvedHref =
+                (item as CmsStackCardItem).productSlug
+                  ? `/products/${(item as CmsStackCardItem).productSlug}`
+                  : item.link;
+
               return (
                 <div
                   key={item.id}
                   onClick={() => {
                     if (hasMoved.current) return;
-                    setActiveIndex(index);
+                    if (isCenter && resolvedHref) {
+                      router.push(resolvedHref);
+                    } else {
+                      setActiveIndex(index);
+                    }
                   }}
                   className={`absolute inset-0 rounded-2xl overflow-hidden cursor-pointer bg-[#0A0A0A] border border-[#222222] shadow-[0_20px_40px_rgba(0,0,0,0.35)] ${
                     isDragging ? 'transition-none' : 'transition-all duration-300 ease-out'

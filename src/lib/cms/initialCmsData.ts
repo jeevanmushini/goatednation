@@ -169,6 +169,7 @@ export const INITIAL_SETTINGS: CmsSiteSettings = {
     '⚡ NEW DROP: SHIBUYA PROTOCOL OVERSIZED TEE LIVE • FREE EXPRESS SHIPPING OVER ₹999 • USE CODE "WELCOME10" FOR 10% OFF',
   announcementEnabled: true,
   freeShippingThreshold: 999,
+  prepaidDiscountPercent: 15,
   supportEmail: 'support@goatednation.in',
   supportPhone: '+91 98765 43210',
   address: 'GOATED NATION Hub, Harajuku Road, Mumbai, Maharashtra 400050',
@@ -224,7 +225,8 @@ export const INITIAL_MEDIA: CmsMediaItem[] = [
 export const INITIAL_HERO_BOTTOMS: CmsHeroBottomItem[] = [
   {
     id: 'b-1795084968803',
-    link: '/collections',
+    link: '/products/grey-zenin-hoodie',
+    productSlug: 'grey-zenin-hoodie',
     name: 'grey',
     badge: 'NEW DROP',
     color: 'Custom Color',
@@ -234,7 +236,8 @@ export const INITIAL_HERO_BOTTOMS: CmsHeroBottomItem[] = [
   },
   {
     id: 'b-1795084990336',
-    link: '/collections',
+    link: '/products/white-zenin-hoodie',
+    productSlug: 'white-zenin-hoodie',
     name: 'white',
     badge: 'NEW DROP',
     color: 'Custom Color',

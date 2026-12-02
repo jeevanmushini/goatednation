@@ -5,7 +5,7 @@ import Image from 'next/image';
 import Link from 'next/link';
 import { motion, AnimatePresence } from 'framer-motion';
 import { ArrowRight, ChevronLeft, ChevronRight } from 'lucide-react';
-import { useCmsStore } from '../../lib/cms/cmsStore';
+import { useCmsStore, toProductSlug } from '../../lib/cms/cmsStore';
 import { INITIAL_HERO_BOTTOMS } from '../../lib/cms/initialCmsData';
 import { CmsHeroBottomItem } from '../../types/cms';
 
@@ -69,6 +69,8 @@ export const ZeninHeroFloatingPants: React.FC<ZeninHeroFloatingPantsProps> = ({ 
     }
   }, [initialBottoms, isDraft]);
 
+  const cmsProducts = useCmsStore((state) => state.products);
+
   // Stable authoritative source of truth:
   // 1. In active draft editing mode (admin panel), use cmsBottoms.
   // 2. On storefront with initialBottoms from SSR, use initialBottoms (guarantees ZERO flicker/glitch on refresh).
@@ -85,14 +87,42 @@ export const ZeninHeroFloatingPants: React.FC<ZeninHeroFloatingPantsProps> = ({ 
 
     return rawList.map((cmsItem, idx) => {
       const fb = FALLBACK_HERO_BOTTOMS[idx] || FALLBACK_HERO_BOTTOMS[0];
+      const rawCms = cmsItem as CmsHeroBottomItem;
+
+      // Resolve direct PDP href (Step 5 of FLOATING_HOODIES_TO_PRODUCT_SYNC_PLAN)
+      let resolvedHref = '';
+      if (rawCms.productSlug) {
+        resolvedHref = `/products/${rawCms.productSlug}`;
+      } else if (rawCms.link && rawCms.link.startsWith('/products/')) {
+        resolvedHref = rawCms.link;
+      } else {
+        const nameNorm = (rawCms.name || '').trim().toLowerCase();
+        const slugNorm = toProductSlug(rawCms.name || '');
+        const matched = cmsProducts.find(
+          (p) =>
+            (rawCms.productId && p.id === rawCms.productId) ||
+            p.slug === slugNorm ||
+            p.title.toLowerCase() === nameNorm ||
+            (nameNorm && p.slug.includes(nameNorm))
+        );
+        if (matched) {
+          resolvedHref = `/products/${matched.slug}`;
+        } else {
+          resolvedHref =
+            rawCms.link && rawCms.link !== '/collections'
+              ? rawCms.link
+              : fb.link || '/products';
+        }
+      }
+
       return {
         id: cmsItem.id || fb.id || `b-${idx + 1}`,
         name: cmsItem.name || fb.name,
         image: cmsItem.image && cmsItem.image.trim() !== '' ? cmsItem.image : fb.image,
-        link: cmsItem.link || fb.link || '/collections',
+        link: resolvedHref,
       };
     });
-  }, [initialBottoms, cmsBottoms, isDraft]);
+  }, [initialBottoms, cmsBottoms, isDraft, cmsProducts]);
 
   const total = items.length;
 

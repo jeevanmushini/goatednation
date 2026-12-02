@@ -32,6 +32,9 @@ export default function AdminHomepageCmsPage() {
     stackCards,
     editorialBanner,
     announcement,
+    products,
+    categories,
+    settings,
     toggleSection,
     reorderSections,
     updateHeroSlide,
@@ -46,6 +49,7 @@ export default function AdminHomepageCmsPage() {
     deleteStackCard,
     updateEditorialBanner,
     updateAnnouncement,
+    updateSettings,
     publishChanges,
   } = useCmsStore();
   const router = useRouter();
@@ -107,7 +111,6 @@ export default function AdminHomepageCmsPage() {
       image: '',
       color: 'Custom Color',
       badge: 'NEW DROP',
-      link: '/collections',
     });
     setSelectedBottomIndex(heroBottoms.length);
   };
@@ -377,15 +380,48 @@ export default function AdminHomepageCmsPage() {
                 </div>
 
                 <div>
-                  <label className="block text-xs font-mono text-[#666666] mb-1">Link / Destination URL</label>
+                  <label className="block text-xs font-mono text-[#666666] mb-1">
+                    Link to Existing Catalog Product (or Auto-Created Product)
+                  </label>
+                  <select
+                    value={currentBottom.productId || ''}
+                    onChange={(e) => {
+                      const prod = products.find((p) => p.id === e.target.value);
+                      if (prod) {
+                        updateHeroBottom(currentBottom.id, {
+                          productId: prod.id,
+                          productSlug: prod.slug,
+                          name: prod.title,
+                          price: `Rs. ${prod.price.toLocaleString('en-IN')}`,
+                          image: prod.images[0] || currentBottom.image,
+                          badge: prod.badge || currentBottom.badge,
+                          link: `/products/${prod.slug}`,
+                        });
+                      }
+                    }}
+                    className="w-full bg-[#FAFAFA] border border-[#D5D5D5] rounded px-3 py-2 text-xs text-black outline-none focus:border-black font-mono mb-3"
+                  >
+                    <option value="">— Auto-Create / Sync New Product from Above Fields —</option>
+                    {products.map((p) => (
+                      <option key={p.id} value={p.id}>
+                        {p.title} (₹{p.price.toLocaleString('en-IN')}) — /products/{p.slug}
+                      </option>
+                    ))}
+                  </select>
+
+                  <label className="block text-xs font-mono text-[#666666] mb-1">
+                    Link / Destination URL <span className="text-[10px] text-[#FF4D00]">(Auto-linked to Product Page)</span>
+                  </label>
                   <input
                     type="text"
                     value={currentBottom.link || ''}
                     onChange={(e) => updateHeroBottom(currentBottom.id, { link: e.target.value })}
-                    placeholder="/collections/hoodie"
+                    placeholder="/products/black-zenin-hoodie"
                     className="w-full bg-[#FAFAFA] border border-[#D5D5D5] rounded px-3 py-2 text-xs text-black outline-none focus:border-black font-mono"
                   />
-                  <p className="text-[10px] font-mono text-[#AAAAAA] mt-1">e.g. /collections/hoodie · /collections/jacket · /products/slug</p>
+                  <p className="text-[10px] font-mono text-[#AAAAAA] mt-1">
+                    Auto-populated to /products/&lt;slug&gt; so clicking the hoodie opens its buy page directly.
+                  </p>
                 </div>
               </div>
             )}
@@ -525,6 +561,55 @@ export default function AdminHomepageCmsPage() {
                 </div>
 
                 <div>
+                  <label className="block text-xs font-mono text-[#666666] mb-1">
+                    Quick-Link to Product or Collection
+                  </label>
+                  <select
+                    value={currentCard.productId ? `prod:${currentCard.productId}` : ''}
+                    onChange={(e) => {
+                      const val = e.target.value;
+                      if (val.startsWith('prod:')) {
+                        const prod = products.find((p) => p.id === val.slice(5));
+                        if (prod) {
+                          updateStackCard(currentCard.id, {
+                            productId: prod.id,
+                            productSlug: prod.slug,
+                            title: prod.title,
+                            image: prod.images[0] || currentCard.image,
+                            link: `/products/${prod.slug}`,
+                          });
+                        }
+                      } else if (val.startsWith('cat:')) {
+                        const cat = categories.find((c) => c.slug === val.slice(4));
+                        if (cat) {
+                          updateStackCard(currentCard.id, {
+                            productId: undefined,
+                            productSlug: undefined,
+                            category: cat.title.toUpperCase(),
+                            link: `/collections/${cat.slug}`,
+                          });
+                        }
+                      }
+                    }}
+                    className="w-full bg-[#FAFAFA] border border-[#D5D5D5] rounded px-3 py-2 text-xs text-black outline-none focus:border-black font-mono mb-3"
+                  >
+                    <option value="">— Custom Destination URL —</option>
+                    <optgroup label="Catalog Products">
+                      {products.map((p) => (
+                        <option key={p.id} value={`prod:${p.id}`}>
+                          {p.title} (/products/{p.slug})
+                        </option>
+                      ))}
+                    </optgroup>
+                    <optgroup label="Collections">
+                      {categories.map((c) => (
+                        <option key={c.id} value={`cat:${c.slug}`}>
+                          {c.title} (/collections/{c.slug})
+                        </option>
+                      ))}
+                    </optgroup>
+                  </select>
+
                   <label className="block text-xs font-mono text-[#666666] mb-1">Destination URL / Link</label>
                   <input
                     type="text"
@@ -655,6 +740,23 @@ export default function AdminHomepageCmsPage() {
                 className="w-full bg-[#FAFAFA] border border-[#D5D5D5] rounded px-3 py-2 text-xs text-black outline-none focus:border-black font-mono"
               />
             </div>
+          </div>
+
+          <div className="pt-3 border-t border-[#EAEAEA]">
+            <label className="block text-xs font-mono text-[#666666] mb-1">
+              Prepaid Checkout Discount (%) — Synced with CheckoutModal &amp; Razorpay
+            </label>
+            <input
+              type="number"
+              min={0}
+              max={50}
+              value={settings?.prepaidDiscountPercent ?? 15}
+              onChange={(e) => updateSettings({ prepaidDiscountPercent: Math.max(0, Math.min(50, Number(e.target.value) || 0)) })}
+              className="w-40 bg-[#FAFAFA] border border-[#D5D5D5] rounded px-3 py-2 text-xs text-[#FF4D00] font-mono font-bold outline-none focus:border-black"
+            />
+            <p className="text-[10px] font-mono text-[#888888] mt-1">
+              Set to 0 to disable automatic prepaid discount at checkout.
+            </p>
           </div>
         </div>
       )}
