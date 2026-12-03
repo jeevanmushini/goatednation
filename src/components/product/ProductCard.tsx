@@ -2,11 +2,11 @@
 
 import React, { useState } from 'react';
 import Link from 'next/link';
-import Image from 'next/image';
 import { Heart } from 'lucide-react';
 import { Product, ProductSize } from '../../types/product';
 import { useCartStore } from '../../stores/cartStore';
 import { useWishlistStore } from '../../stores/wishlistStore';
+import { ProductHoverImageStack } from './ProductHoverImageStack';
 
 interface ProductCardProps {
   product: Product;
@@ -57,9 +57,6 @@ export const ProductCard: React.FC<ProductCardProps> = ({ product }) => {
     product.discountPercent ||
     Math.round(((product.originalPrice - product.price) / product.originalPrice) * 100);
 
-  const primaryImage = product.images[0] || '/images/placeholder-product.svg';
-  const secondaryImage = product.images[1] || primaryImage;
-
   return (
     <div
       className="group flex flex-col justify-between"
@@ -67,33 +64,13 @@ export const ProductCard: React.FC<ProductCardProps> = ({ product }) => {
       onMouseLeave={() => setIsHovered(false)}
     >
       <Link href={`/products/${product.slug}`} className="block">
-        {/* Image Container with Dual Image Swap (Zenin Style) */}
+        {/* Image Container with Multi-Image Hover Swap */}
         <div className="relative w-full aspect-[3/4] overflow-hidden rounded-md bg-[#F4F4F4] mb-3">
-          {/* Main Primary Image */}
-          <Image
-            src={primaryImage}
+          <ProductHoverImageStack
+            images={product.images || []}
             alt={product.title}
-            fill
-            sizes="(max-width: 640px) 50vw, (max-width: 1024px) 33vw, 25vw"
-            unoptimized={primaryImage.startsWith('data:') || primaryImage.startsWith('/uploads/')}
-            className={`object-cover object-center transition-all duration-500 ease-out ${
-              isHovered && secondaryImage !== primaryImage ? 'opacity-0 scale-105' : 'opacity-100 scale-100'
-            }`}
+            isHovered={isHovered}
           />
-
-          {/* Secondary Hover Image (if present) */}
-          {secondaryImage !== primaryImage && (
-            <Image
-              src={secondaryImage}
-              alt={`${product.title} alternate view`}
-              fill
-              sizes="(max-width: 640px) 50vw, (max-width: 1024px) 33vw, 25vw"
-              unoptimized={secondaryImage.startsWith('data:') || secondaryImage.startsWith('/uploads/')}
-              className={`object-cover object-center transition-all duration-500 ease-out absolute inset-0 ${
-                isHovered ? 'opacity-100 scale-100' : 'opacity-0 scale-95'
-              }`}
-            />
-          )}
 
           {/* Bottom-left Crimson Discount Pill Badge */}
           {discountPercent > 0 && (

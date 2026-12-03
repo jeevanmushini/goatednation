@@ -25,14 +25,17 @@ export async function POST(req: NextRequest) {
   try {
     const { awbCode, action, rescheduledDate } = await req.json();
 
-    if (!awbCode || !action) {
+    if (!awbCode || (action !== 'reattempt' && action !== 'return')) {
       return NextResponse.json(
-        { success: false, error: 'awbCode and action are required' },
+        { success: false, error: 'awbCode and valid action (reattempt | return) are required' },
         { status: 400 }
       );
     }
 
     const result = await retryNDRDelivery(awbCode, action, rescheduledDate);
+    if (!result.success) {
+      return NextResponse.json(result, { status: 400 });
+    }
     return NextResponse.json(result);
   } catch (error) {
     console.error('[NDR API] Error updating NDR:', error);

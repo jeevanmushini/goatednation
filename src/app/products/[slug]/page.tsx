@@ -48,36 +48,35 @@ export default function ProductDetailPage({
   const [isResolving, setIsResolving] = useState(true);
 
   const deletedSet = new Set(deletedProductIds);
-  const candidate =
-    cmsProducts.find((p) => p.slug === slug || p.id === slug) ||
-    fetchedProduct;
+  const storeCandidate = cmsProducts.find((p) => p.slug === slug || p.id === slug);
+  const candidate = fetchedProduct || storeCandidate;
 
   const product = candidate && !deletedSet.has(candidate.id) ? candidate : null;
 
   React.useEffect(() => {
     let active = true;
-    if (product) {
-      const id = requestAnimationFrame(() => {
-        if (active) setIsResolving(false);
-      });
-      return () => {
-        active = false;
-        cancelAnimationFrame(id);
-      };
-    }
 
     async function resolveProduct() {
       try {
-        const res = await fetch(`/api/cms/product?slug=${encodeURIComponent(slug)}`, { cache: 'no-store' });
+        const res = await fetch(`/api/cms/product?slug=${encodeURIComponent(slug)}`, {
+          cache: 'no-store',
+        });
         if (res.ok) {
           const json = await res.json();
           if (json.success && json.product && active) {
             setFetchedProduct(json.product);
             useCmsStore.setState((prev) => {
-              if (prev.products.some((p) => p.id === json.product.id || p.slug === json.product.slug)) {
-                return prev;
-              }
-              return { ...prev, products: [json.product, ...prev.products] };
+              const exists = prev.products.some(
+                (p) => p.id === json.product.id || p.slug === json.product.slug
+              );
+              return {
+                ...prev,
+                products: exists
+                  ? prev.products.map((p) =>
+                      p.id === json.product.id || p.slug === json.product.slug ? json.product : p
+                    )
+                  : [json.product, ...prev.products],
+              };
             });
             setIsResolving(false);
             return;
@@ -91,11 +90,17 @@ export default function ProductDetailPage({
       }
     }
 
-    resolveProduct();
+    if (storeCandidate && active) {
+      requestAnimationFrame(() => {
+        if (active) setIsResolving(false);
+      });
+    }
+    void resolveProduct();
+
     return () => {
       active = false;
     };
-  }, [slug, product]);
+  }, [slug]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const [selectedImageIndex, setSelectedImageIndex] = useState(0);
   const [slideDirection, setSlideDirection] = useState(1);
@@ -295,13 +300,21 @@ export default function ProductDetailPage({
           <div className="lg:col-span-7 flex flex-col-reverse sm:flex-row gap-4">
             {/* Thumbnails */}
             <div className="flex sm:flex-col gap-2.5 overflow-x-auto sm:overflow-visible shrink-0">
-              {product.images.map((img: string, idx: number) => (
+              {(product.images || []).map((img: string, idx: number) => (
                 <button
-                  key={idx}
-                  onClick={() => setSelectedImageIndex(idx)}
-                  className={`relative w-16 h-20 sm:w-20 sm:h-24 rounded overflow-hidden bg-[#F4F4F4] border transition-all ${
+                  key={`${img}-${idx}`}
+                  type="button"
+                  onMouseEnter={() => {
+                    setSlideDirection(idx >= selectedImageIndex ? 1 : -1);
+                    setSelectedImageIndex(idx);
+                  }}
+                  onClick={() => {
+                    setSlideDirection(idx >= selectedImageIndex ? 1 : -1);
+                    setSelectedImageIndex(idx);
+                  }}
+                  className={`relative w-16 h-20 sm:w-20 sm:h-24 rounded overflow-hidden bg-[#F4F4F4] border transition-all cursor-pointer ${
                     selectedImageIndex === idx
-                      ? 'border-black shadow-md'
+                      ? 'border-2 border-black shadow-md'
                       : 'border-[#EAEAEA] hover:border-[#999999]'
                   }`}
                 >
@@ -567,7 +580,7 @@ export default function ProductDetailPage({
                 <button
                   onClick={handleBuyNow}
                   disabled={!product.inStock || (product.stockCount ?? 1) <= 0}
-                  className="w-full py-3.5 rounded bg-[#FF4D00] hover:bg-[#e04400] text-white font-mono font-bold text-xs uppercase tracking-widest flex items-center justify-center space-x-2 transition-all active:scale-95 shadow-md disabled:opacity-40 disabled:cursor-not-allowed"
+                  className="w-full py-3.5 rounded bg-black hover:bg-[#222222] text-white font-mono font-bold text-xs uppercase tracking-widest flex items-center justify-center space-x-2 transition-all active:scale-95 shadow-md disabled:opacity-40 disabled:cursor-not-allowed"
                 >
                   <span>
                     {!product.inStock || (product.stockCount ?? 1) <= 0

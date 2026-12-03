@@ -12,7 +12,10 @@ import {
   AlertCircle,
 } from 'lucide-react';
 import { useCmsStore } from '../../lib/cms/cmsStore';
-import { compressImage } from '../../lib/utils/imageCompressor';
+import {
+  uploadAdminImageFile,
+  formatMediaDisplayLabel,
+} from '../../lib/utils/mediaUpload';
 
 interface ImageInputWithUploadProps {
   label: string;
@@ -42,115 +45,19 @@ export default function ImageInputWithUpload({
   const fileInputRef = useRef<HTMLInputElement>(null);
 
   const handleFileUpload = async (file: File) => {
-    // Validate
-    const allowed = ['image/jpeg', 'image/jpg', 'image/png', 'image/webp', 'image/avif', 'image/gif', 'image/svg+xml'];
-    if (!allowed.includes(file.type)) {
-      setUploadError('Invalid format. Use JPG, PNG, WebP, AVIF, GIF, or SVG.');
-      return;
-    }
-    if (file.size > 10 * 1024 * 1024) {
-      setUploadError('File exceeds 10MB limit.');
-      return;
-    }
-
     setIsUploading(true);
     setUploadProgress(0);
     setUploadError(null);
 
     try {
-      // 1. Client-Side Image Compression (< 90KB instead of 5-10MB)
-      let uploadTargetFile = file;
-      let fallbackDataUrl = '';
-
-      try {
-        setUploadProgress(15);
-        const compressed = await compressImage(file, { maxWidth: 1200, maxHeight: 1200, quality: 0.82 });
-        uploadTargetFile = compressed.file;
-        fallbackDataUrl = compressed.dataUrl;
-        setUploadProgress(35);
-      } catch (compErr) {
-        console.warn('[ImageInputWithUpload] Compression skipped, using original:', compErr);
-      }
-
-      const formData = new FormData();
-      formData.append('file', uploadTargetFile);
-      formData.append('category', category);
-
-      let uploadedUrl = '';
-
-      try {
-        uploadedUrl = await new Promise<string>((resolve, reject) => {
-          const xhr = new XMLHttpRequest();
-
-          xhr.upload.onprogress = (e) => {
-            if (e.lengthComputable) {
-              const pct = 35 + Math.round((e.loaded / e.total) * 55);
-              setUploadProgress(pct);
-            }
-          };
-
-          xhr.onload = () => {
-            if (xhr.status >= 200 && xhr.status < 300) {
-              try {
-                const res = JSON.parse(xhr.responseText);
-                if (res.success && res.url) {
-                  resolve(res.url);
-                } else {
-                  reject(new Error(res.error || 'Upload failed'));
-                }
-              } catch {
-                reject(new Error('Invalid response'));
-              }
-            } else {
-              reject(new Error(`Server error: HTTP ${xhr.status}`));
-            }
-          };
-
-          xhr.onerror = () => reject(new Error('Network error'));
-          xhr.open('POST', '/api/media/upload');
-          xhr.withCredentials = true;
-          xhr.send(formData);
-        });
-      } catch (serverErr) {
-        console.warn(
-          '[ImageInputWithUpload] Server upload fallback engaged. Using compressed data URL:',
-          serverErr
-        );
-        // Fallback: Use compressed base64 Data URL (super lightweight, 100% resilient across any hosting environment)
-        if (fallbackDataUrl) {
-          uploadedUrl = fallbackDataUrl;
-        } else {
-          uploadedUrl = await new Promise<string>((resolve, reject) => {
-            const reader = new FileReader();
-            reader.onload = () => {
-              if (typeof reader.result === 'string') {
-                resolve(reader.result);
-              } else {
-                reject(new Error('Failed to process image buffer'));
-              }
-            };
-            reader.onerror = () => reject(new Error('Failed to read image file'));
-            reader.readAsDataURL(uploadTargetFile);
-          });
-        }
-      }
-
-      // Register in CMS store with actual compressed size
-      const targetSize = uploadTargetFile.size;
-      const sizeLabel =
-        targetSize > 1024 * 1024
-          ? `${(targetSize / 1024 / 1024).toFixed(1)} MB`
-          : `${Math.round(targetSize / 1024)} KB`;
-
+      const result = await uploadAdminImageFile(file, category, setUploadProgress);
       addMedia({
-        name: uploadTargetFile.name,
-        url: uploadedUrl,
+        name: result.name,
+        url: result.url,
         category,
-        size: sizeLabel,
+        size: result.sizeLabel,
       });
-
-      setUploadProgress(100);
-      onChange(uploadedUrl);
+      onChange(result.url);
     } catch (err) {
       setUploadError(err instanceof Error ? err.message : 'Upload failed');
     } finally {
@@ -222,7 +129,9 @@ export default function ImageInputWithUpload({
             />
           </div>
           <div className="flex-1 min-w-0">
-            <div className="text-[11px] font-mono text-black truncate font-medium">{value}</div>
+            <div className="text-[11px] font-mono text-black truncate font-medium">
+              {formatMediaDisplayLabel(value)}
+            </div>
             <div className="text-[9px] font-mono text-[#16A34A] flex items-center space-x-1 mt-0.5 font-bold">
               <CheckCircle className="w-2.5 h-2.5" />
               <span>Image Active</span>

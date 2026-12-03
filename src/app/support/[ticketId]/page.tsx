@@ -289,7 +289,7 @@ function TicketThreadContent({ ticketId }: { ticketId: string }) {
                 </span>
               </div>
               <Link
-                href={`/track?awb=${ticket.shiprocketAwb}`}
+                href={`/orders?track=${encodeURIComponent(ticket.shiprocketAwb)}`}
                 className="text-[10px] font-bold uppercase underline hover:text-black"
               >
                 Track Return &rarr;

@@ -39,16 +39,16 @@ export async function POST(req: NextRequest) {
 
     // Auto-priority classification based on specification table
     let priority: TicketPriority = 'MEDIUM';
-    if (category === 'PAYMENT_ISSUE') {
+    if (category === 'PAYMENT_ISSUE' || category === 'CANCEL_ORDER') {
       priority = 'URGENT';
-    } else if (category === 'DEFECT_DAMAGE' || category === 'WEBSITE_BUG') {
+    } else if (category === 'DEFECT_DAMAGE' || category === 'RETURN_REFUND' || category === 'WEBSITE_BUG') {
       priority = 'HIGH';
     } else if (category === 'BULK_GENERAL') {
       priority = 'LOW';
     }
 
     const id = `tick_${Date.now().toString(36)}_${Math.random().toString(36).substring(2, 6)}`;
-    const ticketNumber = `#GN-TK-${Math.floor(1000 + Math.random() * 9000)}`;
+    const ticketNumber = `#GN-TK-${Date.now().toString(36).slice(-4).toUpperCase()}${Math.floor(10 + Math.random() * 90)}`;
 
     const newTicket: Ticket = {
       id,

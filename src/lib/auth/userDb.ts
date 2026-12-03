@@ -2,7 +2,7 @@ import fs from 'fs';
 import path from 'path';
 import { User, UserRecord, UserRole, AuthProvider } from '../../types/auth';
 import { generateSalt, hashPassword, verifyPassword } from './jwt';
-import { getUsersFromNeon, getSingleUserByEmailFromNeon, upsertUserInNeon, updateUserPassword, updateUserRoleInNeon } from '../db/neon';
+import { getUsersFromNeon, getSingleUserByEmailFromNeon, getSingleUserByIdFromNeon, upsertUserInNeon, updateUserPassword, updateUserRoleInNeon } from '../db/neon';
 
 const USERS_FILE = path.join(process.cwd(), '.users_data.json');
 
@@ -126,14 +126,10 @@ export async function findUserByEmail(email: string): Promise<UserRecord | null>
  * Finds a user by ID. Checks authoritative Neon Postgres first, then in-memory/local cache.
  */
 export async function findUserById(id: string): Promise<UserRecord | null> {
-  // 1. Authoritative Neon cloud query first
+  // 1. Authoritative Neon cloud query first (direct single-row lookup)
   try {
-    const neonUsers = await getUsersFromNeon<UserRecord>();
-    if (neonUsers && neonUsers.length > 0) {
-      cachedUsers = neonUsers;
-      const found = neonUsers.find((u) => u.id === id);
-      if (found) return found;
-    }
+    const neonUser = await getSingleUserByIdFromNeon<UserRecord>(id);
+    if (neonUser) return neonUser;
   } catch (err) {
     console.warn('[UserDb] Direct Neon user fetch by ID bypassed:', err);
   }
@@ -182,10 +178,14 @@ export async function createUser(params: {
   users.push(newUser);
   saveLocalUsersBackup(users);
 
-  // Sync only the new user to Neon (no N-loop)
-  upsertUserInNeon(newUser).catch((err) => {
+  // Sync only the new user to Neon (await so DB failures aren't silently lost)
+  const synced = await upsertUserInNeon(newUser).catch((err) => {
     console.warn('[UserDb] Failed to sync new user to Neon:', err);
+    return false;
   });
+  if (!synced && process.env.NODE_ENV === 'production') {
+    throw new Error('Failed to persist user account. Please try again.');
+  }
 
   return toPublicUser(newUser);
 }
@@ -235,9 +235,13 @@ export async function findOrCreateOAuthUser(params: {
       existing.avatar = params.avatar;
       const users = loadUsersFromLocal();
       saveLocalUsersBackup(users);
-      upsertUserInNeon(existing).catch((err) => {
+      const updated = await upsertUserInNeon(existing).catch((err) => {
         console.warn('[UserDb] Failed to update OAuth user in Neon:', err);
+        return false;
       });
+      if (!updated && process.env.NODE_ENV === 'production') {
+        console.error('[UserDb] OAuth avatar sync to Neon failed in production');
+      }
     }
     return toPublicUser(existing);
   }
@@ -257,9 +261,13 @@ export async function findOrCreateOAuthUser(params: {
   saveLocalUsersBackup(users);
 
   // Sync only the new user to Neon
-  upsertUserInNeon(newUser).catch((err) => {
+  const synced = await upsertUserInNeon(newUser).catch((err) => {
     console.warn('[UserDb] Failed to sync OAuth user to Neon:', err);
+    return false;
   });
+  if (!synced && process.env.NODE_ENV === 'production') {
+    throw new Error('Failed to persist OAuth user account. Please try again.');
+  }
 
   return toPublicUser(newUser);
 }
@@ -284,6 +292,9 @@ export async function resetUserPassword(email: string, newPassword: string): Pro
 
   // Update in Neon database
   const success = await updateUserPassword(normalized, passwordHash, salt);
+  if (process.env.NODE_ENV === 'production') {
+    return success;
+  }
   return success || !!found;
 }
 
@@ -313,7 +324,10 @@ export async function updateUserRole(email: string, targetRole: UserRole): Promi
   }
 
   // Update in Neon database
-  await updateUserRoleInNeon(normalized, targetRole);
+  const synced = await updateUserRoleInNeon(normalized, targetRole);
+  if (!synced && process.env.NODE_ENV === 'production') {
+    throw new Error('Failed to persist user role update to database.');
+  }
 
   const updatedRecord = await findUserByEmail(normalized);
   return updatedRecord ? toPublicUser(updatedRecord) : (found ? toPublicUser(found) : null);

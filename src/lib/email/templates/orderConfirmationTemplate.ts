@@ -1,4 +1,4 @@
-import { renderEmailLayout } from './baseTemplate';
+import { renderEmailLayout, escapeHtml } from './baseTemplate';
 
 export interface OrderConfirmationItem {
   id?: string;
@@ -64,14 +64,14 @@ export function getOrderConfirmationEmailHtml(params: OrderConfirmationParams): 
             <table width="100%" border="0" cellpadding="0" cellspacing="0">
               <tr>
                 <td width="64" valign="top" style="padding-right: 14px;">
-                  <img src="${thumbnail}" alt="${item.title}" width="64" height="64" style="width: 64px; height: 64px; object-fit: cover; border-radius: 4px; border: 1px solid #E5E5E5; display: block;" />
+                  <img src="${escapeHtml(thumbnail)}" alt="${escapeHtml(item.title)}" width="64" height="64" style="width: 64px; height: 64px; object-fit: cover; border-radius: 4px; border: 1px solid #E5E5E5; display: block;" />
                 </td>
                 <td valign="top">
                   <div style="font-family: 'Courier New', Courier, monospace; font-size: 13px; font-weight: 700; color: #000000; text-transform: uppercase;">
-                    ${item.title}
+                    ${escapeHtml(item.title)}
                   </div>
                   <div style="font-family: 'Courier New', Courier, monospace; font-size: 10px; color: #777777; margin-top: 3px; letter-spacing: 0.1em;">
-                    ${item.size ? `SIZE: ${item.size} ` : ''}${item.color ? `&bull; COLOR: ${item.color} ` : ''}&bull; QTY: ${item.quantity}
+                    ${item.size ? `SIZE: ${escapeHtml(item.size)} ` : ''}${item.color ? `&bull; COLOR: ${escapeHtml(item.color)} ` : ''}&bull; QTY: ${Number(item.quantity || 1)}
                   </div>
                 </td>
                 <td align="right" valign="top" style="font-family: 'Courier New', Courier, monospace; font-size: 13px; font-weight: 700; color: #000000;">

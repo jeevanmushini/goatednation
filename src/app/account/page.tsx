@@ -212,17 +212,17 @@ export default function AccountPage() {
         {/* Quick Nav Shortcut Grid */}
         <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
           <Link
-            href="/track"
+            href="/orders"
             className="p-5 rounded-xl border border-[#EAEAEA] hover:border-black bg-white hover:bg-[#FAFAFA] transition-all group"
           >
             <div className="w-10 h-10 rounded-lg bg-black/5 group-hover:bg-black group-hover:text-white flex items-center justify-center transition-colors mb-3">
               <Truck className="w-5 h-5" />
             </div>
             <h3 className="text-xs font-mono font-bold uppercase tracking-wider text-black">
-              Order Tracking
+              My Orders
             </h3>
             <p className="text-[10px] font-mono text-[#777777] mt-1">
-              Track Shiprocket AWB shipments in real time.
+              View purchases &amp; live Shiprocket tracking graph.
             </p>
           </Link>
 

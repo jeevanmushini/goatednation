@@ -30,9 +30,9 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ success: false, error: 'Account not found.' }, { status: 404 });
     }
 
-    // If user has credentials password, verify currentPassword
+    // If user has credentials password, verify currentPassword (arg order: password, salt, hash)
     if (user.passwordHash && user.salt) {
-      if (!currentPassword || !verifyPassword(currentPassword, user.passwordHash, user.salt)) {
+      if (!currentPassword || !verifyPassword(currentPassword, user.salt, user.passwordHash)) {
         return NextResponse.json(
           { success: false, error: 'Current password is incorrect.' },
           { status: 401 }

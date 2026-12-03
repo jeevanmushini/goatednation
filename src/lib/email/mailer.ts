@@ -88,6 +88,13 @@ export async function sendEmail({
 
   const resend = getResendClient();
   if (!resend) {
+    if (process.env.NODE_ENV === 'production') {
+      console.error(`[Mailer: Resend] RESEND_API_KEY not configured in production for [${recipientStr}]`);
+      return {
+        success: false,
+        error: 'RESEND_API_KEY is not configured in production.',
+      };
+    }
     console.warn(
       `[Mailer: Resend] RESEND_API_KEY not configured in environment. Simulated dispatch to [${recipientStr}] with subject: "${subject}"`
     );

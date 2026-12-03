@@ -1,37 +1,39 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { verifyShiprocketWebhook } from '../../../../lib/shiprocket';
+import {
+  verifyShiprocketWebhook,
+  normalizeShiprocketOrderStatus,
+  isOrderTransitionAllowed,
+} from '../../../../lib/shiprocket';
 import { recordShipmentEvent } from '../../../../lib/shippingLedger';
-import { getOrderByIdFromNeon, markOrderDelivered, updateOrderStatusInNeon } from '../../../../lib/db/neon';
+import {
+  getOrderByIdFromNeon,
+  markOrderDelivered,
+  updateOrderStatusInNeon,
+  saveOrderToNeon,
+} from '../../../../lib/db/neon';
 import { sendShippingUpdateEmail } from '../../../../lib/email/mailer';
 
 /**
  * Shiprocket Webhook Handler
  * --------------------------
- * Configure this URL in Shiprocket Dashboard → Settings → Webhooks:
+ * Configure this URL in Shiprocket Dashboard -> Settings -> API -> Webhooks:
  *   https://yourdomain.com/api/shipping/webhook
- *
- * Supported events:
- *   - shipment.booked         → AWB generated
- *   - shipment.pickup_scheduled → Pickup confirmed
- *   - shipment.manifested      → Handed to courier
- *   - shipment.in_transit      → In transit
- *   - shipment.out_for_delivery → Out for delivery
- *   - shipment.delivered       → Delivered successfully
- *   - shipment.rto_initiated   → Return to origin triggered
- *   - shipment.ndr             → Non-delivery report
+ * Authentication:
+ *   Set Token (`x-api-key`) or HMAC (`x-shiprocket-hmac`) matching SHIPROCKET_WEBHOOK_SECRET.
  */
 export async function POST(req: NextRequest) {
   try {
     const rawBody = await req.text();
+    const apiKey = req.headers.get('x-api-key');
     const signature = req.headers.get('x-shiprocket-hmac');
 
-    // Verify signature when secret is configured; fail closed in production (SEC-04)
+    // Verify token / HMAC when secret is configured; fail closed in production (SEC-04)
     if (process.env.SHIPROCKET_WEBHOOK_SECRET) {
-      const isValid = verifyShiprocketWebhook(rawBody, signature);
+      const isValid = verifyShiprocketWebhook(rawBody, { apiKey, signature });
       if (!isValid) {
-        console.warn('[Shiprocket Webhook] Invalid HMAC signature — request rejected');
+        console.warn('[Shiprocket Webhook] Invalid webhook auth — request rejected');
         return NextResponse.json(
-          { error: 'Invalid webhook signature' },
+          { error: 'Invalid webhook authentication' },
           { status: 401 }
         );
       }
@@ -49,97 +51,127 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ error: 'Invalid JSON payload' }, { status: 400 });
     }
 
-    const eventType = (event.event as string) || (event.current_status as string) || 'unknown';
-    const awbCode = (event.awb as string) || (event.awb_code as string) || '';
-    const orderId = (event.order_id as string) || '';
-    const shipmentId = (event.shipment_id as string) || '';
-    const currentStatus = (event.current_status as string) || eventType;
+    const eventType = String(event.event || event.current_status || event.shipment_status || 'unknown');
+    const awbCode = String(event.awb || event.awb_code || '').trim();
+    const orderId = String(event.order_id || '').trim();
+    const srOrderId = String(event.sr_order_id || '').trim();
+    const shipmentId = String(event.shipment_id || '').trim();
+    const currentStatusRaw = String(event.current_status || event.shipment_status || eventType);
+    const courierName = String(event.courier_name || event.courier || '').trim();
 
-    // Persist real shipment state change in the system ledger
+    if (!orderId && !srOrderId && !awbCode && !shipmentId) {
+      return NextResponse.json(
+        { error: 'Missing tracking/order identifier in webhook payload' },
+        { status: 400 }
+      );
+    }
+
+    const candidateKeys = [orderId, srOrderId, awbCode, shipmentId].filter(Boolean);
+    let existingOrder = null;
+    for (const key of candidateKeys) {
+      existingOrder = await getOrderByIdFromNeon(key);
+      if (existingOrder) break;
+    }
+
+    // Record raw event in shipping ledger without logging sensitive PII to console
     const record = recordShipmentEvent({
-      orderId,
+      orderId: existingOrder?.id || orderId || srOrderId,
       awbCode,
       shipmentId,
-      status: currentStatus,
+      status: currentStatusRaw,
       eventType,
-      details: event,
+      details: {
+        currentStatus: currentStatusRaw,
+        courierName: courierName || undefined,
+        awbCode: awbCode || undefined,
+        etd: event.etd,
+        scansCount: Array.isArray(event.scans) ? event.scans.length : 0,
+      },
     });
 
-    console.log('[Shiprocket Webhook] Handled & Recorded:', {
+    console.info('[Shiprocket Webhook] Handled:', {
       eventType,
-      awbCode,
-      orderId,
-      shipmentId,
-      currentStatus,
+      orderId: existingOrder?.id || orderId || srOrderId,
+      awbCode: awbCode || undefined,
+      currentStatus: currentStatusRaw,
       timestamp: new Date().toISOString(),
     });
 
-    // Update app_orders.status for all key logistics statuses (SHIP-07)
-    const statusLower = currentStatus.toLowerCase();
-    const lookupKey = orderId || awbCode || shipmentId;
-    if (lookupKey) {
-      if (statusLower.includes('delivered')) {
-        await markOrderDelivered(lookupKey).catch((err) => {
-          console.warn('[Shiprocket Webhook] Failed to mark order delivered:', err);
-        });
-      } else if (statusLower.includes('out_for_delivery') || statusLower.includes('out for delivery')) {
-        await updateOrderStatusInNeon(lookupKey, 'OUT_FOR_DELIVERY', awbCode).catch(() => {});
-      } else if (statusLower.includes('in_transit') || statusLower.includes('in transit')) {
-        await updateOrderStatusInNeon(lookupKey, 'IN_TRANSIT', awbCode).catch(() => {});
-      } else if (statusLower.includes('rto')) {
-        await updateOrderStatusInNeon(lookupKey, 'RTO', awbCode).catch(() => {});
-      } else if (statusLower.includes('cancel')) {
-        await updateOrderStatusInNeon(lookupKey, 'CANCELLED', awbCode).catch(() => {});
-      }
+    if (!existingOrder) {
+      return NextResponse.json({
+        received: true,
+        matched: false,
+        event: eventType,
+        record,
+      });
     }
 
-    const isLogisticsMilestone =
-      statusLower.includes('in_transit') ||
-      statusLower.includes('in transit') ||
-      statusLower.includes('out_for_delivery') ||
-      statusLower.includes('out for delivery') ||
-      statusLower.includes('delivered');
+    // Normalize state safely (prevents 'UNDELIVERED' matching 'DELIVERED' or backwards transitions)
+    const normalizedStatus = normalizeShiprocketOrderStatus(currentStatusRaw);
+    let transitionApplied = false;
 
-    if (isLogisticsMilestone) {
-      const directEmail = (event.customer_email as string) || (event.email as string);
-      const courierName =
-        (event.courier_name as string) || (event.courier as string) || 'Shiprocket Express';
-
-      if (directEmail) {
-        try {
-          await sendShippingUpdateEmail({
-            to: directEmail,
-            orderId: orderId || awbCode,
-            customerName: (event.customer_name as string) || 'Collector',
-            awbCode,
-            courierName,
-            status: currentStatus,
+    if (normalizedStatus) {
+      if (isOrderTransitionAllowed(existingOrder.status, normalizedStatus)) {
+        const targetId = existingOrder.id;
+        if (normalizedStatus === 'DELIVERED') {
+          await markOrderDelivered(targetId).catch((err) => {
+            console.warn('[Shiprocket Webhook] Failed to mark order delivered:', err);
           });
-        } catch (err) {
-          console.warn('[Shiprocket Webhook] Shipping email dispatch notice:', err);
+        } else {
+          await updateOrderStatusInNeon(targetId, normalizedStatus, awbCode || undefined).catch(() => {});
         }
-      } else if (lookupKey) {
-        try {
-          const order = await getOrderByIdFromNeon(lookupKey);
-          if (order && order.userEmail) {
-            await sendShippingUpdateEmail({
-              to: order.userEmail,
-              orderId: order.id,
-              customerName:
-                (order.shippingAddress as Record<string, string>)?.customerName || 'Collector',
-              awbCode: awbCode || order.awbCode,
-              courierName,
-              status: currentStatus,
-            });
-          }
-        } catch (err) {
-          console.warn('[Shiprocket Webhook] Shipping email lookup/dispatch notice:', err);
-        }
+        await saveOrderToNeon({
+          id: targetId,
+          awbCode: awbCode || existingOrder.awbCode,
+          shipmentId: shipmentId || existingOrder.shipmentId,
+          courierName: courierName || existingOrder.courierName,
+          trackingSyncedAt: new Date().toISOString(),
+          lastShippingError: normalizedStatus === 'NDR' ? currentStatusRaw : '',
+          status: normalizedStatus,
+          items: [],
+        }).catch(() => {});
+        transitionApplied = existingOrder.status !== normalizedStatus;
       }
+    } else {
+      await saveOrderToNeon({
+        id: existingOrder.id,
+        awbCode: awbCode || existingOrder.awbCode,
+        shipmentId: shipmentId || existingOrder.shipmentId,
+        courierName: courierName || existingOrder.courierName,
+        trackingSyncedAt: new Date().toISOString(),
+        status: existingOrder.status,
+        items: [],
+      }).catch(() => {});
     }
 
-    // Always return 200 to acknowledge receipt
-    return NextResponse.json({ received: true, event: eventType, record });
+    // Dispatch milestone email only on genuine state transitions (prevents duplicate emails on retries)
+    const shouldNotifyCustomer =
+      transitionApplied &&
+      (normalizedStatus === 'IN_TRANSIT' ||
+        normalizedStatus === 'OUT_FOR_DELIVERY' ||
+        normalizedStatus === 'DELIVERED');
+
+    if (shouldNotifyCustomer && existingOrder?.userEmail) {
+      const addr = (existingOrder.shippingAddress || {}) as Record<string, string>;
+      sendShippingUpdateEmail({
+        to: existingOrder.userEmail,
+        orderId: existingOrder.id,
+        customerName: addr.customerName || 'Collector',
+        awbCode: awbCode || existingOrder.awbCode,
+        courierName: courierName || existingOrder.courierName || 'Shiprocket Express',
+        status: currentStatusRaw,
+      }).catch((err) => {
+        console.warn('[Shiprocket Webhook] Shipping email dispatch notice:', err);
+      });
+    }
+
+    return NextResponse.json({
+      received: true,
+      event: eventType,
+      normalizedStatus,
+      transitionApplied,
+      record,
+    });
   } catch (error) {
     console.error('[Shiprocket Webhook] Processing error:', error);
     return NextResponse.json(

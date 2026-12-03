@@ -1,4 +1,4 @@
-import { renderEmailLayout } from './baseTemplate';
+import { renderEmailLayout, escapeHtml } from './baseTemplate';
 import { Ticket } from '../../../types/ticket';
 import { generateTicketAccessToken } from '../../ticketSecurity';
 
@@ -15,10 +15,12 @@ export function getTicketResolvedEmailHtml({
   resolutionNotes,
 }: TicketResolvedEmailParams): string {
   const appUrl = process.env.NEXT_PUBLIC_APP_URL || process.env.SITE_URL || 'https://goatednation.com';
-  const customerName = ticket.customerName.toUpperCase();
+  const customerName = escapeHtml(ticket.customerName.toUpperCase());
+  const safeSubject = escapeHtml(ticket.subject);
+  const safeTicketNumber = escapeHtml(ticket.ticketNumber);
   const token = generateTicketAccessToken(ticket.id, ticket.customerEmail);
   const ticketUrl = `${appUrl}/support/${ticket.id}?token=${token}`;
-  const finalNotes = resolutionNotes || ticket.resolutionNotes || 'All requested actions for this ticket have been finalized by our support staff.';
+  const finalNotes = escapeHtml(resolutionNotes || ticket.resolutionNotes || 'All requested actions for this ticket have been finalized by our support staff.');
 
   const content = `
     <!-- Top Header -->
@@ -33,14 +35,14 @@ export function getTicketResolvedEmailHtml({
       <tr>
         <td style="padding-bottom: 16px;">
           <h1 style="margin: 0; font-family: 'Courier New', Courier, monospace; font-size: 20px; font-weight: 800; letter-spacing: 0.08em; text-transform: uppercase; color: #000000; line-height: 1.3;">
-            TICKET ${ticket.ticketNumber} MARKED AS RESOLVED
+            TICKET ${safeTicketNumber} MARKED AS RESOLVED
           </h1>
         </td>
       </tr>
     </table>
 
     <div style="font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; font-size: 13px; line-height: 1.6; color: #444444; margin-bottom: 24px;">
-      Hello <strong>${customerName}</strong>, your support request regarding <strong>${ticket.subject}</strong> has been resolved.
+      Hello <strong>${customerName}</strong>, your support request regarding <strong>${safeSubject}</strong> has been resolved.
     </div>
 
     <!-- Resolution Notes Box -->

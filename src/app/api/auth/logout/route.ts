@@ -6,16 +6,18 @@ export async function POST() {
     message: 'Signed out successfully.',
   });
 
-  // Clear cookie
-  response.cookies.set({
-    name: 'auth_token',
-    value: '',
-    httpOnly: true,
-    secure: process.env.NODE_ENV === 'production',
-    sameSite: 'lax',
-    path: '/',
-    maxAge: 0,
-  });
+  // Clear both auth cookies
+  for (const name of ['auth_token', 'gn_auth_token']) {
+    response.cookies.set({
+      name,
+      value: '',
+      httpOnly: true,
+      secure: process.env.NODE_ENV === 'production',
+      sameSite: 'lax',
+      path: '/',
+      maxAge: 0,
+    });
+  }
 
   return response;
 }

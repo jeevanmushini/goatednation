@@ -111,6 +111,7 @@ export const useCartStore = create<CartState>()(
                 discountPercentage: data.discountType === 'PERCENT' ? data.discountValue : 0,
                 discountType: data.discountType,
                 discountValue: data.discountValue,
+                maxDiscountAmount: data.maxDiscountAmount,
                 description: data.description || `${data.code} applied`,
               },
               couponError: null,

@@ -118,8 +118,8 @@ export function getShippingUpdateEmailHtml(params: ShippingUpdateParams): string
     </table>
 
     <div style="text-align: center; margin-bottom: 20px;">
-      <a href="${appUrl}/shipping/tracking?orderId=${encodeURIComponent(orderId)}" style="font-family: 'Courier New', Courier, monospace; font-size: 11px; color: #666666; text-decoration: underline;">
-        View detailed tracking timeline on GOATED NATION
+      <a href="${appUrl}/orders?track=${encodeURIComponent(orderId)}" style="font-family: 'Courier New', Courier, monospace; font-size: 11px; color: #666666; text-decoration: underline;">
+        View detailed order situation graph on GOATED NATION
       </a>
     </div>
   `;

@@ -4,6 +4,8 @@ import {
   getTicketByIdFromNeon,
   updateTicketInNeon,
   addTicketMessageInNeon,
+  getOrderByIdFromNeon,
+  saveOrderToNeon,
 } from '@/lib/db/neon';
 import { refundRazorpayPayment } from '@/lib/razorpay';
 import { sendTicketResolvedEmail, sendRefundConfirmationEmail } from '@/lib/email/mailer';
@@ -27,9 +29,16 @@ export async function POST(
       );
     }
 
+    if (ticket.status === 'RESOLVED' && ticket.resolutionNotes?.includes('Refund ID:')) {
+      return NextResponse.json(
+        { success: false, error: 'A refund has already been executed for this ticket.' },
+        { status: 409 }
+      );
+    }
+
     const body = await req.json();
     const paymentId = body.paymentId || ticket.paymentDetails?.paymentId;
-    const amount = body.amount || ticket.paymentDetails?.amount;
+    const rawAmount = body.amount !== undefined ? Number(body.amount) : ticket.paymentDetails?.amount;
     const reason = body.reason || 'Support Desk refund execution';
 
     if (!paymentId) {
@@ -38,6 +47,30 @@ export async function POST(
         { status: 400 }
       );
     }
+
+    if (rawAmount !== undefined && (!Number.isFinite(rawAmount) || rawAmount <= 0)) {
+      return NextResponse.json(
+        { success: false, error: 'Refund amount must be a positive number.' },
+        { status: 400 }
+      );
+    }
+
+    const existingOrder = ticket.orderId ? await getOrderByIdFromNeon(ticket.orderId) : null;
+    if (existingOrder?.status === 'REFUNDED') {
+      return NextResponse.json(
+        { success: false, error: 'This order has already been refunded.' },
+        { status: 409 }
+      );
+    }
+
+    const maxRefundable = existingOrder?.totalAmount || ticket.paymentDetails?.amount;
+    if (rawAmount !== undefined && maxRefundable && rawAmount > maxRefundable) {
+      return NextResponse.json(
+        { success: false, error: `Refund amount (₹${rawAmount}) cannot exceed order total (₹${maxRefundable}).` },
+        { status: 400 }
+      );
+    }
+    const amount = rawAmount;
 
     const refundRes = await refundRazorpayPayment(paymentId, amount, {
       ticketNumber: ticket.ticketNumber,
@@ -58,6 +91,17 @@ export async function POST(
       status: 'RESOLVED',
       resolutionNotes,
     });
+
+    if (ticket.orderId) {
+      await saveOrderToNeon({
+        id: ticket.orderId,
+        status: 'REFUNDED',
+        refundId,
+        refundAmount: amount || maxRefundable || 0,
+        refundStatus: 'processed',
+        items: [],
+      }).catch((err) => console.warn('[Admin Refund API] Failed to sync order refund status:', err));
+    }
 
     // Add system message to conversation
     const systemMsg: TicketMessage = {

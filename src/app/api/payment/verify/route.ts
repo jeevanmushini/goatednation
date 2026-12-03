@@ -1,11 +1,14 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { verifyRazorpayPayment } from '../../../../lib/razorpay';
+import { verifyRazorpayPayment, fetchRazorpayPayment } from '../../../../lib/razorpay';
 import { PaymentVerificationRequest } from '../../../../types/payment';
 import {
   saveOrderToNeon,
   getOrderByIdFromNeon,
   markCheckoutRecovered,
   incrementCouponUsageInNeon,
+  claimOrderPaidTransition,
+  claimOrderCouponCounted,
+  decrementProductStock,
 } from '../../../../lib/db/neon';
 import { sendOrderConfirmationEmail } from '../../../../lib/email/mailer';
 import { createShiprocketOrder } from '../../../../lib/shiprocket';
@@ -27,21 +30,79 @@ export async function POST(req: NextRequest) {
     if (verification.verified) {
       const existingOrder = await getOrderByIdFromNeon(body.razorpay_order_id);
 
-      // Persist / update verified payment record without wiping existing items/email/address (ORD-02)
-      await saveOrderToNeon({
-        id: body.razorpay_order_id,
-        razorpayOrderId: body.razorpay_order_id,
-        razorpayPaymentId: body.razorpay_payment_id,
-        status: 'PAID',
-        items: [],
-      }).catch((err) => {
-        console.warn('[Payment Verify] Failed to update order in Neon:', err);
+      // Verify payment state, currency, order_id, and amount directly with Razorpay when live keys are active
+      const livePayment = await fetchRazorpayPayment(body.razorpay_payment_id).catch((err) => {
+        console.error('[Payment Verify] Live Razorpay payment fetch failed:', err);
+        throw err;
       });
+      if (livePayment) {
+        if (livePayment.status !== 'captured' && livePayment.status !== 'authorized') {
+          return NextResponse.json(
+            { success: false, error: `Payment is not captured (status: ${livePayment.status})` },
+            { status: 400 }
+          );
+        }
+        if (livePayment.currency !== 'INR') {
+          return NextResponse.json(
+            { success: false, error: 'Invalid payment currency.' },
+            { status: 400 }
+          );
+        }
+        if (livePayment.order_id && livePayment.order_id !== body.razorpay_order_id) {
+          return NextResponse.json(
+            { success: false, error: 'Payment does not belong to this order.' },
+            { status: 400 }
+          );
+        }
+        if (
+          existingOrder?.totalAmount &&
+          Math.abs(Math.round(existingOrder.totalAmount * 100) - livePayment.amount) > 100
+        ) {
+          return NextResponse.json(
+            { success: false, error: 'Paid amount mismatch detected.' },
+            { status: 400 }
+          );
+        }
+      }
+
+      // Atomically claim PENDING -> PAID transition to prevent duplicate stock/coupon/email side effects
+      let didTransitionToPaid = false;
+      if (existingOrder) {
+        didTransitionToPaid = await claimOrderPaidTransition(
+          body.razorpay_order_id,
+          body.razorpay_payment_id
+        );
+      } else {
+        await saveOrderToNeon({
+          id: body.razorpay_order_id,
+          razorpayOrderId: body.razorpay_order_id,
+          razorpayPaymentId: body.razorpay_payment_id,
+          status: 'PAID',
+          items: [],
+        }).catch((err) => {
+          console.warn('[Payment Verify] Failed to update order in Neon:', err);
+        });
+        didTransitionToPaid = true;
+      }
 
       const order = await getOrderByIdFromNeon(body.razorpay_order_id);
 
-      if (order?.couponCode && existingOrder?.status !== 'PAID' && existingOrder?.status !== 'CONFIRMED') {
-        await incrementCouponUsageInNeon(order.couponCode).catch(() => {});
+      if (didTransitionToPaid && order) {
+        const orderItems = (order.items || []) as Array<{ productId?: string; quantity?: number; units?: number }>;
+        if (orderItems.length > 0) {
+          await decrementProductStock(
+            orderItems
+              .filter((i) => i.productId)
+              .map((i) => ({ productId: String(i.productId), quantity: Number(i.quantity || i.units || 1) }))
+          ).catch((err) => console.warn('[Payment Verify] Stock decrement failed:', err));
+        }
+      }
+
+      if (order?.couponCode) {
+        const claimedCoupon = await claimOrderCouponCounted(order.id).catch(() => false);
+        if (claimedCoupon) {
+          await incrementCouponUsageInNeon(order.couponCode).catch(() => {});
+        }
       }
 
       if (order?.userEmail) {
@@ -53,6 +114,7 @@ export async function POST(req: NextRequest) {
       if (order && !order.shiprocketOrderId && addr.pincode && (order.items?.length || 0) > 0) {
         try {
           const itemsList = (order.items || []) as Array<Record<string, unknown>>;
+          const shippingFee = Number(order.shippingCharge || 0);
           const sr = await createShiprocketOrder({
             orderId: order.id,
             orderDate: order.createdAt || new Date().toISOString(),
@@ -64,8 +126,8 @@ export async function POST(req: NextRequest) {
             state: addr.state || '',
             pincode: addr.pincode,
             paymentMethod: 'Prepaid',
-            subtotal: Number(order.totalAmount || 0) + Number(order.discountAmount || 0),
-            shippingCharge: 0,
+            subtotal: Math.max(1, Number(order.totalAmount || 0) + Number(order.discountAmount || 0) - shippingFee),
+            shippingCharge: shippingFee,
             discount: Number(order.discountAmount || 0),
             couponCode: order.couponCode,
             items: itemsList.map((i) => ({
@@ -80,7 +142,13 @@ export async function POST(req: NextRequest) {
             await saveOrderToNeon({
               id: order.id,
               shiprocketOrderId: sr.orderId ? String(sr.orderId) : undefined,
+              shipmentId: sr.shipmentId ? String(sr.shipmentId) : undefined,
               awbCode: sr.awbCode || undefined,
+              courierName: sr.courierName || undefined,
+              labelUrl: sr.labelUrl || undefined,
+              packageWeight: sr.packageWeight,
+              trackingSyncedAt: new Date().toISOString(),
+              lastShippingError: '',
               status: 'CONFIRMED',
               items: [],
             });

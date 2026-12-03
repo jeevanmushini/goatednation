@@ -28,19 +28,20 @@ export default function AdminHomepageCmsPage() {
     banners,
     brandStory,
     newsletter,
+    settings,
+    products,
     heroBottoms,
     stackCards,
     editorialBanner,
     announcement,
-    products,
     categories,
-    settings,
     toggleSection,
     reorderSections,
     updateHeroSlide,
     updateBanner,
     updateBrandStory,
     updateNewsletter,
+    updateSettings,
     updateHeroBottom,
     addHeroBottom,
     deleteHeroBottom,
@@ -49,7 +50,6 @@ export default function AdminHomepageCmsPage() {
     deleteStackCard,
     updateEditorialBanner,
     updateAnnouncement,
-    updateSettings,
     publishChanges,
   } = useCmsStore();
   const router = useRouter();
@@ -425,6 +425,36 @@ export default function AdminHomepageCmsPage() {
                 </div>
               </div>
             )}
+
+            {/* Background Image for the Levitating Silhouettes Section */}
+            <div className="p-6 rounded-lg bg-white border border-[#EAEAEA] shadow-sm space-y-4">
+              <div className="flex items-center justify-between pb-3 border-b border-[#EAEAEA]">
+                <div>
+                  <h3 className="font-mono font-bold text-xs sm:text-sm text-black uppercase">
+                    Levitating Silhouettes Background Image
+                  </h3>
+                  <p className="text-[10px] font-mono text-[#777777] mt-0.5">
+                    Apply a custom studio backdrop behind the floating products on the homepage.
+                  </p>
+                </div>
+                {settings?.heroBackgroundImage && (
+                  <button
+                    type="button"
+                    onClick={() => updateSettings({ heroBackgroundImage: '' })}
+                    className="px-2.5 py-1 rounded border border-[#D5D5D5] hover:border-black text-[10px] font-mono font-bold uppercase text-black cursor-pointer"
+                  >
+                    Use Plain White
+                  </button>
+                )}
+              </div>
+
+              <ImageInputWithUpload
+                label="Stage Background Image"
+                value={settings?.heroBackgroundImage || ''}
+                onChange={(val) => updateSettings({ heroBackgroundImage: val })}
+                category="banners"
+              />
+            </div>
           </div>
         </div>
       )}

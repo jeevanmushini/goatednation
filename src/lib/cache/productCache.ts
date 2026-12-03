@@ -212,7 +212,7 @@ export async function getCachedCmsData<T = unknown>(): Promise<T | null> {
  * Called immediately upon Admin Create / Edit / Delete.
  */
 export async function invalidateProductCache(slug?: string): Promise<void> {
-  const keysToPurge = ['gn:products:all', 'gn:cms:published'];
+  const keysToPurge = ['gn:products:all', 'gn:cms:published', 'goatednation_cms_published'];
   if (slug) {
     keysToPurge.push(`gn:product:${slug}`);
   }

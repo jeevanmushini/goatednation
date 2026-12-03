@@ -33,6 +33,12 @@ export interface ShippingOrderPayload {
   shippingCharge: number;
   discount?: number;
   couponCode?: string;
+  weight?: number;
+  dimensions?: {
+    length: number;
+    breadth: number;
+    height: number;
+  };
   items: {
     name: string;
     sku: string;
@@ -53,7 +59,7 @@ export interface TrackingResponse {
   awbCode: string;
   orderId: string;
   courierName: string;
-  currentStatus: 'ORDER_PLACED' | 'MANIFESTED' | 'IN_TRANSIT' | 'OUT_FOR_DELIVERY' | 'DELIVERED';
+  currentStatus: 'ORDER_PLACED' | 'MANIFESTED' | 'IN_TRANSIT' | 'OUT_FOR_DELIVERY' | 'NDR' | 'DELIVERED' | 'RTO' | 'CANCELLED';
   estimatedDelivery: string;
   origin: string;
   destination: string;
