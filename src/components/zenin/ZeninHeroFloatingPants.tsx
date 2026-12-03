@@ -33,10 +33,10 @@ function resolveSilhouetteLink(
   if (cleanLink.startsWith('/products/')) return cleanLink;
 
   if (products.length > 0) {
-    // 1. Direct match by shared image URL
+    // 1. Direct match by primary cover image (images[0])
     if (itemImage) {
-      const byImage = products.find((p) => (p.images || []).includes(itemImage));
-      if (byImage) return `/products/${byImage.slug}`;
+      const byPrimaryImage = products.find((p) => (p.images || [])[0] === itemImage);
+      if (byPrimaryImage) return `/products/${byPrimaryImage.slug}`;
     }
 
     // 2. Match by silhouette name keyword (e.g. "white", "grey", "black", "berserk")
@@ -63,6 +63,12 @@ function resolveSilhouetteLink(
       if (best && bestScore > 0) {
         return `/products/${best.slug}`;
       }
+    }
+
+    // 3. Fallback: match by any secondary gallery image URL
+    if (itemImage) {
+      const byGalleryImage = products.find((p) => (p.images || []).includes(itemImage));
+      if (byGalleryImage) return `/products/${byGalleryImage.slug}`;
     }
   }
 
