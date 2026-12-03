@@ -15,7 +15,17 @@ import { Product, ProductCategory } from '../../../types/product';
 import ProductImagesManager from '../../../components/admin/ProductImagesManager';
 
 export default function AdminProductsPage() {
-  const { products, categories, addProduct, updateProduct, deleteProduct, publishChanges } = useCmsStore();
+  const {
+    products,
+    categories,
+    heroBottoms,
+    addProduct,
+    updateProduct,
+    deleteProduct,
+    addHeroBottom,
+    deleteHeroBottom,
+    publishChanges,
+  } = useCmsStore();
 
   const [search, setSearch] = useState('');
   const [selectedCategory, setSelectedCategory] = useState<string>('all');
@@ -47,6 +57,7 @@ export default function AdminProductsPage() {
   const [gsm, setGsm] = useState('280 GSM Heavyweight French Terry');
   const [fabric, setFabric] = useState('100% Combed Bio-Washed Cotton');
   const [stockCount, setStockCount] = useState('15');
+  const [featureInFloatingCarousel, setFeatureInFloatingCarousel] = useState(false);
 
   const filteredProducts = products.filter((p) => {
     const matchesSearch =
@@ -70,6 +81,7 @@ export default function AdminProductsPage() {
     setSaveError(null);
     setDescription('Custom-milled 280 GSM heavyweight French terry cotton.');
     setStockCount('15');
+    setFeatureInFloatingCarousel(false);
     setIsModalOpen(true);
   };
 
@@ -89,6 +101,9 @@ export default function AdminProductsPage() {
     setGsm(p.details?.gsm || '280 GSM Heavyweight French Terry');
     setFabric(p.details?.fabric || '100% Combed Bio-Washed Cotton');
     setStockCount(p.stockCount.toString());
+    setFeatureInFloatingCarousel(
+      heroBottoms.some((b) => b.productId === p.id || b.productSlug === p.slug)
+    );
     setIsModalOpen(true);
   };
 
@@ -159,6 +174,26 @@ export default function AdminProductsPage() {
         updateProduct(editingId, productPayload);
       } else {
         addProduct(productPayload);
+      }
+
+      // Sync Homepage Floating Hoodies Carousel toggle
+      const linkedBottom = heroBottoms.find(
+        (b) => b.productId === productPayload.id || b.productSlug === productPayload.slug
+      );
+      if (featureInFloatingCarousel && !linkedBottom) {
+        addHeroBottom({
+          name: productPayload.title,
+          kanji: '新 // CUSTOM DROP',
+          price: `Rs. ${productPayload.price.toLocaleString('en-IN')}`,
+          image: productPayload.images[0] || '',
+          color: productPayload.colors?.[0]?.name || 'Onyx Black',
+          badge: productPayload.badge || 'NEW DROP',
+          productId: productPayload.id,
+          productSlug: productPayload.slug,
+          link: `/products/${productPayload.slug}`,
+        });
+      } else if (!featureInFloatingCarousel && linkedBottom) {
+        deleteHeroBottom(linkedBottom.id);
       }
 
       // Immediately publish so changes are saved to disk / KV and visible across devices
@@ -461,6 +496,21 @@ export default function AdminProductsPage() {
                 <label htmlFor="featureInNewArrivals" className="text-xs font-mono font-semibold text-black cursor-pointer flex items-center gap-1.5 select-none">
                   <span>FEATURE IN NEW ARRIVALS (新品上市)</span>
                   <span className="text-[10px] text-[#FF4D00] uppercase font-bold">• SHOW ON HOMEPAGE</span>
+                </label>
+              </div>
+
+              {/* Feature in Homepage Floating Hoodies Toggle */}
+              <div className="flex items-center space-x-2.5 p-3 rounded-lg bg-[#FAFAFA] border border-[#EAEAEA]">
+                <input
+                  type="checkbox"
+                  id="featureInFloatingCarousel"
+                  checked={featureInFloatingCarousel}
+                  onChange={(e) => setFeatureInFloatingCarousel(e.target.checked)}
+                  className="w-4 h-4 rounded text-black border-[#D5D5D5] focus:ring-black accent-black cursor-pointer"
+                />
+                <label htmlFor="featureInFloatingCarousel" className="text-xs font-mono font-semibold text-black cursor-pointer flex items-center gap-1.5 select-none">
+                  <span>SHOW IN HOMEPAGE FLOATING HOODIES</span>
+                  <span className="text-[10px] text-[#777777] uppercase">• HERO CAROUSEL</span>
                 </label>
               </div>
 

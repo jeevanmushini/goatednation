@@ -86,6 +86,7 @@ export interface CmsSiteSettings {
   announcementText: string;
   announcementEnabled: boolean;
   freeShippingThreshold: number;
+  prepaidDiscountPercent?: number;
   heroBackgroundImage?: string;
   supportEmail: string;
   supportPhone: string;
@@ -122,6 +123,8 @@ export interface CmsHeroBottomItem {
   color: string;
   badge: string;
   link?: string;
+  productId?: string;
+  productSlug?: string;
 }
 
 export interface CmsStackCardItem {
@@ -131,6 +134,8 @@ export interface CmsStackCardItem {
   subtitle: string;
   image: string;
   link: string;
+  productId?: string;
+  productSlug?: string;
 }
 
 export interface CmsEditorialBanner {

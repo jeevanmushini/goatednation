@@ -185,6 +185,74 @@ function triggerServerSync(state: Partial<CmsState>, immediate = false): Promise
   }
 }
 
+export function parsePriceNumber(priceStr: string | number | undefined): number {
+  if (typeof priceStr === 'number') {
+    return Number.isFinite(priceStr) && priceStr > 0 ? Math.round(priceStr) : 1999;
+  }
+  if (!priceStr) return 1999;
+  const cleaned = String(priceStr).replace(/Rs\.|₹|,|\s+/gi, '');
+  const parsed = Number(cleaned);
+  return Number.isFinite(parsed) && parsed > 0 ? Math.round(parsed) : 1999;
+}
+
+export function toProductSlug(name: string): string {
+  const base = (name || 'streetwear-hoodie')
+    .toLowerCase()
+    .trim()
+    .replace(/[^a-z0-9]+/g, '-')
+    .replace(/^-+|-+$/g, '');
+  return base || `hoodie-${Date.now().toString(36)}`;
+}
+
+function ensureUniqueSlug(baseSlug: string, products: Product[], excludeProductId?: string): string {
+  const exists = (s: string) =>
+    products.some((p) => p.slug === s && (!excludeProductId || p.id !== excludeProductId));
+  if (!exists(baseSlug)) return baseSlug;
+  let idx = 2;
+  while (exists(`${baseSlug}-${idx}`)) idx++;
+  return `${baseSlug}-${idx}`;
+}
+
+function buildProductFromHeroBottom(
+  item: Partial<CmsHeroBottomItem>,
+  productId: string,
+  slug: string
+): Product {
+  const numericPrice = parsePriceNumber(item.price);
+  const title = (item.name || 'Syndicate Heavyweight Hoodie').trim();
+  const colorName = (item.color || 'Onyx Black').trim();
+  const img = item.image || '/images/hero/grey-hoodie.webp';
+
+  return {
+    id: productId,
+    slug,
+    title,
+    anime: 'GOATED NATION // SYNDICATE',
+    category: 'hoodies',
+    price: numericPrice,
+    originalPrice: Math.round(numericPrice * 1.4),
+    discountPercent: 29,
+    rating: 4.9,
+    reviewCount: 0,
+    badge: item.badge || 'NEW DROP',
+    isNewDrop: true,
+    images: [img],
+    description: `${title} — Heavyweight 420 GSM French Terry drop-shoulder silhouette engineered by GOATED NATION.`,
+    details: {
+      gsm: '420 GSM Heavyweight French Terry',
+      fabric: '100% Combed Ring-Spun Cotton',
+      fit: 'Signature Drop-Shoulder Oversized Streetwear Fit',
+      printType: 'High-Density Puff + Distressed Screen Print',
+      care: ['Machine wash cold inside-out', 'Do not iron print directly', 'Line dry in shade'],
+    },
+    sizes: ['S', 'M', 'L', 'XL', 'XXL'],
+    colors: [{ name: colorName, hex: '#111111', class: 'bg-[#111111]' }],
+    inStock: true,
+    stockCount: 25,
+    reviews: [],
+  };
+}
+
 let hasClientSyncedFromServer = false;
 
 const createCmsStore = () =>
@@ -207,24 +275,107 @@ const createCmsStore = () =>
       lastPublishedAt: '2026-11-06T12:00:00Z',
       isDraft: false,
 
-      // Zenin Hero Bottoms Implementations
+      // Zenin Hero Bottoms Implementations (Unified Sync with Products Catalog)
       updateHeroBottom: (id, item) => {
-        const updated = get().heroBottoms.map((b) => (b.id === id ? { ...b, ...item } : b));
+        const currentState = get();
+        const existingBottom = currentState.heroBottoms.find((b) => b.id === id);
+        if (!existingBottom) return;
+
+        const mergedBottom: CmsHeroBottomItem = { ...existingBottom, ...item };
+        let updatedProducts = [...currentState.products];
+
+        // If explicitly linking to an existing product via productId, sync metadata unless overridden
+        const linkTargetProductId = mergedBottom.productId;
+        const slugFromLink = mergedBottom.link?.startsWith('/products/')
+          ? mergedBottom.link.replace('/products/', '').split('?')[0]
+          : undefined;
+
+        const matchedProduct =
+          (linkTargetProductId
+            ? updatedProducts.find((p) => p.id === linkTargetProductId)
+            : undefined) ||
+          (mergedBottom.productSlug
+            ? updatedProducts.find((p) => p.slug === mergedBottom.productSlug)
+            : undefined) ||
+          (slugFromLink ? updatedProducts.find((p) => p.slug === slugFromLink) : undefined);
+
+        if (matchedProduct) {
+          const nextTitle = item.name !== undefined ? item.name.trim() || matchedProduct.title : matchedProduct.title;
+          const nextPrice = item.price !== undefined ? parsePriceNumber(item.price) : matchedProduct.price;
+          const nextImages =
+            item.image !== undefined && item.image
+              ? [item.image, ...matchedProduct.images.slice(1)]
+              : matchedProduct.images;
+          const nextBadge = item.badge !== undefined ? item.badge : matchedProduct.badge;
+          const nextColors =
+            item.color !== undefined
+              ? [{ name: item.color, hex: matchedProduct.colors?.[0]?.hex || '#111111', class: matchedProduct.colors?.[0]?.class || 'bg-[#111111]' }, ...(matchedProduct.colors?.slice(1) || [])]
+              : matchedProduct.colors;
+
+          const updatedProd: Product = {
+            ...matchedProduct,
+            title: nextTitle,
+            price: nextPrice,
+            images: nextImages,
+            badge: nextBadge,
+            colors: nextColors,
+          };
+          updatedProducts = updatedProducts.map((p) => (p.id === matchedProduct!.id ? updatedProd : p));
+          mergedBottom.productId = matchedProduct.id;
+          mergedBottom.productSlug = matchedProduct.slug;
+          if (!item.link || mergedBottom.link === '/collections') {
+            mergedBottom.link = `/products/${matchedProduct.slug}`;
+          }
+        } else {
+          // Auto-create and link a Product for legacy/unlinked silhouettes on first edit
+          const newProductId = `prod-${Date.now()}`;
+          const newSlug = ensureUniqueSlug(toProductSlug(mergedBottom.name), updatedProducts);
+          const createdProd = buildProductFromHeroBottom(mergedBottom, newProductId, newSlug);
+          updatedProducts = [createdProd, ...updatedProducts];
+          mergedBottom.productId = newProductId;
+          mergedBottom.productSlug = newSlug;
+          mergedBottom.link = `/products/${newSlug}`;
+        }
+
+        const updatedBottoms = currentState.heroBottoms.map((b) => (b.id === id ? mergedBottom : b));
         set({
-          heroBottoms: updated,
+          heroBottoms: updatedBottoms,
+          products: updatedProducts,
           isDraft: true,
         });
-        triggerServerSync({ ...get(), heroBottoms: updated }, true);
+        triggerServerSync({ ...get(), heroBottoms: updatedBottoms, products: updatedProducts }, true);
       },
 
       addHeroBottom: (item) => {
+        const currentState = get();
+        let updatedProducts = [...currentState.products];
+        let productId = item.productId;
+        let productSlug = item.productSlug;
+
+        const existingProduct = productId
+          ? updatedProducts.find((p) => p.id === productId)
+          : undefined;
+
+        if (existingProduct) {
+          productId = existingProduct.id;
+          productSlug = existingProduct.slug;
+        } else {
+          productId = `prod-${Date.now()}`;
+          productSlug = ensureUniqueSlug(toProductSlug(item.name), updatedProducts);
+          const newProduct = buildProductFromHeroBottom(item, productId, productSlug);
+          updatedProducts = [newProduct, ...updatedProducts];
+        }
+
         const newItem: CmsHeroBottomItem = {
           ...item,
           id: `b-${Date.now()}`,
+          productId,
+          productSlug,
+          link: `/products/${productSlug}`,
         };
-        const updated = [...get().heroBottoms, newItem];
-        set({ heroBottoms: updated, isDraft: true });
-        triggerServerSync({ ...get(), heroBottoms: updated }, true);
+        const updatedBottoms = [...currentState.heroBottoms, newItem];
+        set({ heroBottoms: updatedBottoms, products: updatedProducts, isDraft: true });
+        triggerServerSync({ ...get(), heroBottoms: updatedBottoms, products: updatedProducts }, true);
       },
 
       deleteHeroBottom: (id) => {
@@ -236,20 +387,47 @@ const createCmsStore = () =>
         triggerServerSync({ ...get(), heroBottoms: updated }, true);
       },
 
-      // Zenin 3D Stack Cards Implementations
+      // Zenin 3D Stack Cards Implementations (Supports product linking & sync)
       updateStackCard: (id, card) => {
-        const updated = get().stackCards.map((c) => (c.id === id ? { ...c, ...card } : c));
+        const currentState = get();
+        const existingCard = currentState.stackCards.find((c) => c.id === id);
+        if (!existingCard) return;
+
+        const mergedCard: CmsStackCardItem = { ...existingCard, ...card };
+        let updatedProducts = [...currentState.products];
+
+        if (mergedCard.productId) {
+          const matchedProduct = updatedProducts.find((p) => p.id === mergedCard.productId);
+          if (matchedProduct) {
+            const nextTitle = card.title !== undefined ? card.title : matchedProduct.title;
+            const nextImages =
+              card.image !== undefined && card.image
+                ? [card.image, ...matchedProduct.images.slice(1)]
+                : matchedProduct.images;
+            updatedProducts = updatedProducts.map((p) =>
+              p.id === matchedProduct.id ? { ...p, title: nextTitle, images: nextImages } : p
+            );
+            mergedCard.productSlug = matchedProduct.slug;
+            if (!card.link) {
+              mergedCard.link = `/products/${matchedProduct.slug}`;
+            }
+          }
+        }
+
+        const updated = currentState.stackCards.map((c) => (c.id === id ? mergedCard : c));
         set({
           stackCards: updated,
+          products: updatedProducts,
           isDraft: true,
         });
-        triggerServerSync({ ...get(), stackCards: updated }, true);
+        triggerServerSync({ ...get(), stackCards: updated, products: updatedProducts }, true);
       },
 
       addStackCard: (card) => {
         const newCard: CmsStackCardItem = {
           ...card,
           id: `s-${Date.now()}`,
+          link: card.productSlug ? `/products/${card.productSlug}` : card.link,
         };
         const updated = [...get().stackCards, newCard];
         set({ stackCards: updated, isDraft: true });
@@ -349,9 +527,62 @@ const createCmsStore = () =>
       },
 
       updateProduct: (id, product) => {
-        const updated = get().products.map((p) => (p.id === id ? { ...p, ...product } : p));
-        set({ products: updated, isDraft: true });
-        triggerServerSync({ ...get(), products: updated }, true);
+        const currentState = get();
+        let updatedProduct: Product | undefined;
+        const updatedProducts = currentState.products.map((p) => {
+          if (p.id === id) {
+            updatedProduct = { ...p, ...product };
+            return updatedProduct;
+          }
+          return p;
+        });
+
+        // Reverse-sync linked heroBottoms and stackCards when a catalog Product is updated
+        const updatedHeroBottoms = updatedProduct
+          ? currentState.heroBottoms.map((b) =>
+              b.productId === id
+                ? {
+                    ...b,
+                    name: updatedProduct!.title,
+                    price: `Rs. ${updatedProduct!.price.toLocaleString('en-IN')}`,
+                    image: updatedProduct!.images?.[0] || b.image,
+                    badge: updatedProduct!.badge || b.badge,
+                    productSlug: updatedProduct!.slug,
+                    link: `/products/${updatedProduct!.slug}`,
+                  }
+                : b
+            )
+          : currentState.heroBottoms;
+
+        const updatedStackCards = updatedProduct
+          ? currentState.stackCards.map((c) =>
+              c.productId === id
+                ? {
+                    ...c,
+                    title: updatedProduct!.title,
+                    image: updatedProduct!.images?.[0] || c.image,
+                    productSlug: updatedProduct!.slug,
+                    link: `/products/${updatedProduct!.slug}`,
+                  }
+                : c
+            )
+          : currentState.stackCards;
+
+        set({
+          products: updatedProducts,
+          heroBottoms: updatedHeroBottoms,
+          stackCards: updatedStackCards,
+          isDraft: true,
+        });
+        triggerServerSync(
+          {
+            ...get(),
+            products: updatedProducts,
+            heroBottoms: updatedHeroBottoms,
+            stackCards: updatedStackCards,
+          },
+          true
+        );
       },
 
       deleteProduct: (id) => {

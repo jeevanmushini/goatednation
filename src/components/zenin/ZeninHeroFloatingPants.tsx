@@ -5,7 +5,7 @@ import Image from 'next/image';
 import Link from 'next/link';
 import { motion, AnimatePresence } from 'framer-motion';
 import { ArrowRight, ChevronLeft, ChevronRight } from 'lucide-react';
-import { useCmsStore } from '../../lib/cms/cmsStore';
+import { useCmsStore, toProductSlug } from '../../lib/cms/cmsStore';
 import { INITIAL_HERO_BOTTOMS } from '../../lib/cms/initialCmsData';
 import { CmsHeroBottomItem } from '../../types/cms';
 import { Product } from '../../types/product';
@@ -155,13 +155,35 @@ export const ZeninHeroFloatingPants: React.FC<ZeninHeroFloatingPantsProps> = ({
 
     return rawList.map((cmsItem, idx) => {
       const fb = FALLBACK_HERO_BOTTOMS[idx] || FALLBACK_HERO_BOTTOMS[0];
+      const rawCms = cmsItem as CmsHeroBottomItem;
       const name = cmsItem.name || fb.name;
       const image = cmsItem.image && cmsItem.image.trim() !== '' ? cmsItem.image : fb.image;
+
+      let resolvedHref = '';
+      if (rawCms.productSlug) {
+        resolvedHref = `/products/${rawCms.productSlug}`;
+      } else if (rawCms.link && rawCms.link.startsWith('/products/')) {
+        resolvedHref = rawCms.link;
+      } else {
+        const nameNorm = name.trim().toLowerCase();
+        const slugNorm = toProductSlug(name);
+        const matched = availableProducts.find(
+          (p) =>
+            (rawCms.productId && p.id === rawCms.productId) ||
+            p.slug === slugNorm ||
+            p.title.toLowerCase() === nameNorm ||
+            (nameNorm && p.slug.includes(nameNorm))
+        );
+        resolvedHref = matched
+          ? `/products/${matched.slug}`
+          : resolveSilhouetteLink(cmsItem.link || fb.link, name, image, availableProducts);
+      }
+
       return {
         id: cmsItem.id || fb.id || `b-${idx + 1}`,
         name,
         image,
-        link: resolveSilhouetteLink(cmsItem.link || fb.link, name, image, availableProducts),
+        link: resolvedHref,
       };
     });
   }, [initialBottoms, cmsBottoms, isDraft, availableProducts]);

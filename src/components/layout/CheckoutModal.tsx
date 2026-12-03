@@ -16,6 +16,7 @@ import {
 } from 'lucide-react';
 import { useCartStore } from '../../stores/cartStore';
 import { useAuthStore } from '../../stores/authStore';
+import { useCmsStore } from '../../lib/cms/cmsStore';
 import { ServiceabilityResponse } from '../../types/shipping';
 
 const loadRazorpayScript = (): Promise<boolean> => {
@@ -40,6 +41,7 @@ export const CheckoutModal: React.FC<CheckoutModalProps> = ({ isOpen, onClose })
   const { items, appliedCoupon, getSubtotal, getDiscount, getShipping, getTotal, clearCart } = useCartStore();
   const couponCode = appliedCoupon?.code;
   const { user } = useAuthStore();
+  const prepaidDiscountPercent = useCmsStore((s) => s.settings?.prepaidDiscountPercent ?? 15);
 
   const [step, setStep] = useState<'details' | 'payment' | 'success'>('details');
   const [loading, setLoading] = useState(false);
@@ -175,6 +177,13 @@ export const CheckoutModal: React.FC<CheckoutModalProps> = ({ isOpen, onClose })
     setStep('payment');
   };
 
+  const isPrepaidMethod = paymentMethod !== 'cod';
+  const prepaidDiscountAmount =
+    isPrepaidMethod && prepaidDiscountPercent > 0
+      ? Math.round((Math.max(0, getSubtotal() - getDiscount()) * prepaidDiscountPercent) / 100)
+      : 0;
+  const effectiveGrandTotal = Math.max(1, getTotal() - prepaidDiscountAmount);
+
   const dispatchShiprocket = async (finalOrderId: string) => {
     setStatusMessage('Booking dispatch & generating AWB on Shiprocket...');
     const shipRes = await fetch('/api/shipping/create-order', {
@@ -193,7 +202,7 @@ export const CheckoutModal: React.FC<CheckoutModalProps> = ({ isOpen, onClose })
         paymentMethod: paymentMethod === 'cod' ? 'COD' : 'Prepaid',
         subtotal: getSubtotal(),
         shippingCharge: getShipping(),
-        discount: getDiscount(),
+        discount: getDiscount() + prepaidDiscountAmount,
         couponCode: couponCode || undefined,
         items: items.map((i) => ({
           name: i.title,
@@ -241,7 +250,8 @@ export const CheckoutModal: React.FC<CheckoutModalProps> = ({ isOpen, onClose })
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
-          amount: getTotal(),
+          amount: effectiveGrandTotal,
+          isPrepaid: true,
           couponCode: couponCode || undefined,
           customerEmail: email,
           shippingAddress: {
@@ -707,8 +717,14 @@ export const CheckoutModal: React.FC<CheckoutModalProps> = ({ isOpen, onClose })
                 </div>
                 {getDiscount() > 0 && (
                   <div className="flex justify-between text-[#16A34A] font-medium">
-                    <span>Discount:</span>
+                    <span>Coupon Discount:</span>
                     <span className="font-mono">-₹{getDiscount().toLocaleString('en-IN')}</span>
+                  </div>
+                )}
+                {prepaidDiscountAmount > 0 && (
+                  <div className="flex justify-between text-[#16A34A] font-medium">
+                    <span>Prepaid Instant Discount ({prepaidDiscountPercent}% OFF):</span>
+                    <span className="font-mono">-₹{prepaidDiscountAmount.toLocaleString('en-IN')}</span>
                   </div>
                 )}
                 <div className="flex justify-between text-[#666666]">
@@ -720,7 +736,7 @@ export const CheckoutModal: React.FC<CheckoutModalProps> = ({ isOpen, onClose })
                 <div className="flex justify-between font-bold text-sm pt-2 border-t border-[#EAEAEA] text-black">
                   <span>Grand Total:</span>
                   <span className="font-mono text-[#FF4D00] text-base">
-                    ₹{getTotal().toLocaleString('en-IN')}
+                    ₹{effectiveGrandTotal.toLocaleString('en-IN')}
                   </span>
                 </div>
               </div>

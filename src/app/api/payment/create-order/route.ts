@@ -18,6 +18,7 @@ interface OrderCreateBody extends RazorpayOrderRequest {
     color?: string;
   }>;
   couponCode?: string;
+  isPrepaid?: boolean;
   customerEmail?: string;
   shippingAddress?: Record<string, unknown>;
 }
@@ -98,7 +99,19 @@ export async function POST(req: NextRequest) {
       }
     }
 
-    const cmsData = await getCmsDataFromNeon<{ settings?: { freeShippingThreshold?: number; standardShippingRate?: number } }>();
+    const cmsData = await getCmsDataFromNeon<{
+      settings?: {
+        freeShippingThreshold?: number;
+        standardShippingRate?: number;
+        prepaidDiscountPercent?: number;
+      };
+    }>();
+    const prepaidPct = Number(cmsData?.settings?.prepaidDiscountPercent ?? 15);
+    if (body.isPrepaid !== false && prepaidPct > 0) {
+      const afterCoupon = Math.max(0, subtotal - discountAmount);
+      const prepaidDiscount = Math.round((afterCoupon * prepaidPct) / 100);
+      discountAmount += prepaidDiscount;
+    }
     const threshold = Number(cmsData?.settings?.freeShippingThreshold ?? 999);
     const stdShipping = Number(cmsData?.settings?.standardShippingRate ?? 99);
     shipping = subtotal >= threshold ? 0 : stdShipping;
