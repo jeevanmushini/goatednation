@@ -91,7 +91,7 @@ export const PincodeChecker: React.FC = () => {
             <div className="p-2.5 rounded bg-white border border-[#EAEAEA] flex items-center justify-between">
               <div className="space-y-0.5">
                 <div className="font-semibold text-black flex items-center">
-                  <Clock className="w-3.5 h-3.5 mr-1 text-[#FF4D00]" />
+                  <Clock className="w-3.5 h-3.5 mr-1 text-[#DC2626]" />
                   Est. Delivery: {result.recommendedCourier.estimatedDeliveryDays}
                 </div>
                 <div className="text-[11px] text-[#777777]">

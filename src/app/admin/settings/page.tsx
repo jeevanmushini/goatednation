@@ -114,7 +114,7 @@ export default function AdminSettingsPage() {
       {/* Page Header */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pb-6 border-b border-[#EAEAEA]">
         <div>
-          <span className="text-xs font-mono font-bold uppercase tracking-wider text-[#FF4D00]">
+          <span className="text-xs font-mono font-bold uppercase tracking-wider text-[#DC2626]">
             STORE CONFIGURATION
           </span>
           <h1 className="text-2xl sm:text-3xl font-black text-black uppercase tracking-tight mt-1 flex items-center gap-2 font-mono">
@@ -390,7 +390,7 @@ export default function AdminSettingsPage() {
       <div className="p-6 rounded-xl bg-white border border-[#EAEAEA] shadow-sm space-y-5">
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 pb-3 border-b border-[#EAEAEA]">
           <div className="flex items-center gap-2">
-            <Shield className="w-4 h-4 text-[#FF4D00]" />
+            <Shield className="w-4 h-4 text-[#DC2626]" />
             <h2 className="text-xs font-bold uppercase tracking-wider text-black font-mono">
               Google Cloud OAuth 2.0 Gateway
             </h2>

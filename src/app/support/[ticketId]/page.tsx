@@ -254,7 +254,7 @@ function TicketThreadContent({ ticketId }: { ticketId: string }) {
                     ticket.status === 'RESOLVED'
                       ? 'bg-green-50 text-green-700 border-green-200'
                       : ticket.status === 'IN_PROGRESS'
-                      ? 'bg-orange-50 text-orange-700 border-orange-200'
+                      ? 'bg-red-50 text-red-700 border-red-200'
                       : ticket.status === 'WAITING_CUSTOMER'
                       ? 'bg-amber-50 text-amber-800 border-amber-300'
                       : 'bg-blue-50 text-blue-700 border-blue-200'
@@ -369,7 +369,7 @@ function TicketThreadContent({ ticketId }: { ticketId: string }) {
                     className="p-3.5 bg-[#F5F5F5] border-l-4 border-black text-xs text-[#444444] font-mono leading-relaxed"
                   >
                     <div className="flex items-center space-x-2 text-[10px] font-bold text-black uppercase mb-1">
-                      <Truck className="w-3.5 h-3.5 text-[#FF4D00]" />
+                      <Truck className="w-3.5 h-3.5 text-[#DC2626]" />
                       <span>{msg.senderName}</span>
                       <span className="text-[#888888] font-normal">
                         &bull; {new Date(msg.createdAt).toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit' })}
@@ -442,7 +442,7 @@ function TicketThreadContent({ ticketId }: { ticketId: string }) {
         {/* ───────────────────────────────────────────────────────────────── */}
         {ticket.status !== 'CLOSED' && (
           <form onSubmit={handleSendReply} className="bg-white border-2 border-black p-5 sm:p-6 shadow-xs">
-            <span className="text-[10px] font-bold uppercase tracking-widest text-[#FF4D00] block mb-2">
+            <span className="text-[10px] font-bold uppercase tracking-widest text-[#DC2626] block mb-2">
               POST A FOLLOW-UP MESSAGE // 返信
             </span>
 

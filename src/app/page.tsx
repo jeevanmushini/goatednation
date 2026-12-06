@@ -14,7 +14,7 @@ export default async function Home() {
   const { data: cmsData } = await getPublishedCmsData();
 
   return (
-    <div className="flex flex-col min-h-screen bg-[#FFFFFF] text-black antialiased selection:bg-[#FF4D00] selection:text-white">
+    <div className="flex flex-col min-h-screen bg-[#FFFFFF] text-black antialiased selection:bg-[#DC2626] selection:text-white">
       {/* 1. Zenin Announcement Bar with Live Countdown & Orange Shop Button */}
       <ZeninAnnouncementBar initialAnnouncement={cmsData.announcement} />
 

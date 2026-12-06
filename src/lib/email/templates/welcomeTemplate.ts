@@ -17,7 +17,7 @@ export function getWelcomeEmailHtml({ name, discountCode = 'WELCOME10' }: Welcom
     <table width="100%" border="0" cellpadding="0" cellspacing="0">
       <tr>
         <td style="padding-bottom: 8px;">
-          <span style="display: inline-block; font-family: 'Courier New', Courier, monospace; font-size: 10px; font-weight: 700; letter-spacing: 0.22em; text-transform: uppercase; color: #FF4D00; background-color: #FFF2EC; padding: 4px 10px; border-radius: 2px; border: 1px solid #FFD4C2;">
+          <span style="display: inline-block; font-family: 'Courier New', Courier, monospace; font-size: 10px; font-weight: 700; letter-spacing: 0.22em; text-transform: uppercase; color: #DC2626; background-color: #FEF2F2; padding: 4px 10px; border-radius: 2px; border: 1px solid #FECACA;">
             SYNDICATE CLEARANCE // メンバー登録
           </span>
         </td>
@@ -43,7 +43,7 @@ export function getWelcomeEmailHtml({ name, discountCode = 'WELCOME10' }: Welcom
           <div style="font-family: 'Courier New', Courier, monospace; font-size: 10px; font-weight: 700; letter-spacing: 0.2em; text-transform: uppercase; color: #666666; margin-bottom: 6px;">
             EXCLUSIVE INITIATION PRIVILEGE // 10% OFF FIRST DROP
           </div>
-          <div style="font-family: 'Courier New', Courier, monospace; font-size: 26px; font-weight: 900; letter-spacing: 0.25em; color: #FF4D00; padding: 8px 16px; background-color: #FFFFFF; display: inline-block; border: 1px solid #E0E0E0; margin-bottom: 8px;">
+          <div style="font-family: 'Courier New', Courier, monospace; font-size: 26px; font-weight: 900; letter-spacing: 0.25em; color: #DC2626; padding: 8px 16px; background-color: #FFFFFF; display: inline-block; border: 1px solid #E0E0E0; margin-bottom: 8px;">
             ${discountCode}
           </div>
           <div style="font-family: -apple-system, BlinkMacSystemFont, sans-serif; font-size: 11px; color: #777777;">

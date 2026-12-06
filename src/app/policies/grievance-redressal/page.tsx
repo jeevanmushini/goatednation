@@ -79,7 +79,7 @@ export default function GrievanceRedressalPage() {
           <p><strong>Address:</strong> GOATED NATION Legal Division, Logistics Hub, Phase 1, Peenya Industrial Area, Bengaluru, Karnataka, 560054, India</p>
           <p>
             <strong>Dedicated Email:</strong>{' '}
-            <a href="mailto:grievance@goatednation.com" className="text-[#FF4D00] font-bold underline">
+            <a href="mailto:grievance@goatednation.com" className="text-[#DC2626] font-bold underline">
               grievance@goatednation.com
             </a>
           </p>

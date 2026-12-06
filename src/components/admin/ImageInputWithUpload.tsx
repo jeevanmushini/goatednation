@@ -78,7 +78,7 @@ export default function ImageInputWithUpload({
     <div className="space-y-2">
       <div className="flex items-center justify-between">
         <label className="text-xs font-mono text-[#555555] uppercase tracking-wider font-semibold">
-          {label} {required && <span className="text-[#FF4D00]">*</span>}
+          {label} {required && <span className="text-[#DC2626]">*</span>}
         </label>
         {/* Mode Selector */}
         <div className="flex items-center space-x-1 text-[10px] font-mono bg-[#F2F2F2] p-0.5 rounded-lg border border-[#E5E5E5]">

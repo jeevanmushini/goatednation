@@ -420,7 +420,7 @@ export const CheckoutModal: React.FC<CheckoutModalProps> = ({ isOpen, onClose })
         {/* Modal Header */}
         <div className="flex items-center justify-between px-6 py-4 border-b border-[#EAEAEA] bg-[#FAFAFA]">
           <div className="flex items-center space-x-2.5">
-            <span className="w-2.5 h-2.5 rounded-full bg-[#FF4D00]" />
+            <span className="w-2.5 h-2.5 rounded-full bg-[#DC2626]" />
             <h3 className="font-mono font-black text-sm sm:text-base text-black uppercase tracking-tight">
               {step === 'success'
                 ? 'Order Confirmation'
@@ -441,7 +441,7 @@ export const CheckoutModal: React.FC<CheckoutModalProps> = ({ isOpen, onClose })
           {step === 'details' && (
             <form onSubmit={handleDetailsSubmit} className="space-y-4">
               <div className="flex items-center justify-between pb-3 border-b border-[#EAEAEA]">
-                <span className="text-[11px] font-mono font-bold uppercase tracking-wider text-[#FF4D00]">
+                <span className="text-[11px] font-mono font-bold uppercase tracking-wider text-[#DC2626]">
                   Step 1 of 2: Shipping Destination
                 </span>
                 <span className="text-xs font-mono text-[#666666]">
@@ -609,7 +609,7 @@ export const CheckoutModal: React.FC<CheckoutModalProps> = ({ isOpen, onClose })
                 >
                   ← Back to Address
                 </button>
-                <span className="text-[11px] font-mono font-bold uppercase tracking-wider text-[#FF4D00]">
+                <span className="text-[11px] font-mono font-bold uppercase tracking-wider text-[#DC2626]">
                   Step 2 of 2: Select Payment
                 </span>
               </div>
@@ -625,7 +625,7 @@ export const CheckoutModal: React.FC<CheckoutModalProps> = ({ isOpen, onClose })
                   }`}
                 >
                   <div className="flex items-center space-x-3">
-                    <Smartphone className="w-5 h-5 text-[#FF4D00]" />
+                    <Smartphone className="w-5 h-5 text-[#DC2626]" />
                     <div>
                       <div className="font-semibold text-sm text-black">Instant UPI via Razorpay</div>
                       <div className="text-xs text-[#666666]">Google Pay, PhonePe, Paytm, BHIM</div>
@@ -735,14 +735,14 @@ export const CheckoutModal: React.FC<CheckoutModalProps> = ({ isOpen, onClose })
                 </div>
                 <div className="flex justify-between font-bold text-sm pt-2 border-t border-[#EAEAEA] text-black">
                   <span>Grand Total:</span>
-                  <span className="font-mono text-[#FF4D00] text-base">
+                  <span className="font-mono text-[#DC2626] text-base">
                     ₹{effectiveGrandTotal.toLocaleString('en-IN')}
                   </span>
                 </div>
               </div>
 
               {statusMessage && (
-                <div className="p-2.5 rounded-lg bg-[#FFF7ED] text-[#FF4D00] font-mono text-xs text-center border border-[#FDBA74] animate-pulse">
+                <div className="p-2.5 rounded-lg bg-[#FEF2F2] text-[#DC2626] font-mono text-xs text-center border border-[#FECACA] animate-pulse">
                   {statusMessage}
                 </div>
               )}
@@ -776,7 +776,7 @@ export const CheckoutModal: React.FC<CheckoutModalProps> = ({ isOpen, onClose })
               </div>
 
               <div>
-                <span className="text-[11px] font-mono font-bold uppercase text-[#FF4D00] tracking-widest">
+                <span className="text-[11px] font-mono font-bold uppercase text-[#DC2626] tracking-widest">
                   Order Confirmed & Booked
                 </span>
                 <h4 className="text-2xl font-mono font-black text-black uppercase mt-1">
@@ -794,7 +794,7 @@ export const CheckoutModal: React.FC<CheckoutModalProps> = ({ isOpen, onClose })
                 </div>
                 <div className="flex justify-between border-b border-[#EAEAEA] pb-2">
                   <span className="text-[#666666]">Shiprocket AWB:</span>
-                  <span className="text-[#FF4D00] font-bold">{awbCode}</span>
+                  <span className="text-[#DC2626] font-bold">{awbCode}</span>
                 </div>
                 <div className="flex justify-between border-b border-[#EAEAEA] pb-2">
                   <span className="text-[#666666]">Courier Partner:</span>
@@ -820,7 +820,7 @@ export const CheckoutModal: React.FC<CheckoutModalProps> = ({ isOpen, onClose })
                   className="flex-1 py-3 rounded-lg bg-white hover:bg-[#FAFAFA] border-2 border-black text-black font-bold text-xs font-mono uppercase tracking-wider flex items-center justify-center space-x-1.5 transition-colors"
                 >
                   <span>Track in My Orders</span>
-                  <ExternalLink className="w-3.5 h-3.5 text-[#FF4D00]" />
+                  <ExternalLink className="w-3.5 h-3.5 text-[#DC2626]" />
                 </Link>
 
                 <button

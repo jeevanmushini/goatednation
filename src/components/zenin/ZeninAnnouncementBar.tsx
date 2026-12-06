@@ -75,14 +75,14 @@ export const ZeninAnnouncementBar: React.FC<ZeninAnnouncementBarProps> = ({ init
           </div>
           <span className="text-[#666666] -mt-2">:</span>
           <div className="flex flex-col items-center">
-            <span className="text-[#FF5000]">{pad(seconds)}</span>
+            <span className="text-[#DC2626]">{pad(seconds)}</span>
             <span className="text-[#888888] font-normal text-[8px] uppercase">secs</span>
           </div>
         </div>
 
         <Link
           href={ctaLink}
-          className="px-3.5 py-1.5 bg-[#FF5000] hover:bg-[#e64700] text-white font-mono font-bold text-[10px] uppercase rounded tracking-widest transition-all duration-200 transform hover:scale-105 active:scale-95 shadow-sm"
+          className="px-3.5 py-1.5 bg-[#DC2626] hover:bg-[#B91C1C] text-white font-mono font-bold text-[10px] uppercase rounded tracking-widest transition-all duration-200 transform hover:scale-105 active:scale-95 shadow-sm"
         >
           {ctaText || 'SHOP NOW!'}
         </Link>

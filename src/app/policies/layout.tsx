@@ -67,7 +67,7 @@ export default function PoliciesLayout({ children }: { children: React.ReactNode
   };
 
   return (
-    <div className="flex flex-col min-h-screen bg-[#FAFAFA] text-black antialiased selection:bg-[#FF4D00] selection:text-white print:bg-white">
+    <div className="flex flex-col min-h-screen bg-[#FAFAFA] text-black antialiased selection:bg-[#DC2626] selection:text-white print:bg-white">
       {/* Top Announcements & Minimal Header (Hidden during Print) */}
       <div className="print:hidden">
         <ZeninAnnouncementBar />
@@ -117,7 +117,7 @@ export default function PoliciesLayout({ children }: { children: React.ReactNode
           <aside className="lg:col-span-4 xl:col-span-3 sticky top-24 print:hidden">
             <div className="bg-white border border-[#E5E5E5] rounded-xl p-5 shadow-xs space-y-4">
               <div className="border-b border-[#F0F0F0] pb-3">
-                <span className="text-[10px] font-mono uppercase tracking-[0.25em] text-[#FF4D00] font-bold block mb-1">
+                <span className="text-[10px] font-mono uppercase tracking-[0.25em] text-[#DC2626] font-bold block mb-1">
                   法定規約 // COMPLIANCE
                 </span>
                 <h2 className="text-sm font-mono font-bold uppercase tracking-tight text-black">
@@ -144,7 +144,7 @@ export default function PoliciesLayout({ children }: { children: React.ReactNode
                       <div className="flex items-center space-x-2.5 truncate">
                         <Icon
                           className={`w-4 h-4 shrink-0 ${
-                            isActive ? 'text-[#FF4D00]' : 'text-[#888888]'
+                            isActive ? 'text-[#DC2626]' : 'text-[#888888]'
                           }`}
                         />
                         <span className="truncate">{policy.title}</span>
@@ -177,7 +177,7 @@ export default function PoliciesLayout({ children }: { children: React.ReactNode
                   <br />
                   <a
                     href="mailto:grievance@goatednation.com"
-                    className="text-[#FF4D00] hover:underline"
+                    className="text-[#DC2626] hover:underline"
                   >
                     grievance@goatednation.com
                   </a>

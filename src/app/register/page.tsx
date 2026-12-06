@@ -91,7 +91,7 @@ function RegisterForm() {
   };
 
   return (
-    <div className="flex flex-col min-h-screen bg-[#FFFFFF] text-black antialiased selection:bg-[#FF4D00] selection:text-white">
+    <div className="flex flex-col min-h-screen bg-[#FFFFFF] text-black antialiased selection:bg-[#DC2626] selection:text-white">
       {/* 1. Zenin Announcement Bar */}
       <ZeninAnnouncementBar />
 
@@ -268,7 +268,7 @@ function RegisterForm() {
                       href="/policies/terms-of-service"
                       target="_blank"
                       rel="noopener noreferrer"
-                      className="font-bold text-black underline underline-offset-2 hover:text-[#FF4D00] transition-colors"
+                      className="font-bold text-black underline underline-offset-2 hover:text-[#DC2626] transition-colors"
                     >
                       Terms of Service
                     </Link>
@@ -277,7 +277,7 @@ function RegisterForm() {
                       href="/policies/privacy-policy"
                       target="_blank"
                       rel="noopener noreferrer"
-                      className="font-bold text-black underline underline-offset-2 hover:text-[#FF4D00] transition-colors"
+                      className="font-bold text-black underline underline-offset-2 hover:text-[#DC2626] transition-colors"
                     >
                       Privacy Policy
                     </Link>
@@ -286,7 +286,7 @@ function RegisterForm() {
                       href="/policies/refund-and-exchange"
                       target="_blank"
                       rel="noopener noreferrer"
-                      className="font-bold text-black underline underline-offset-2 hover:text-[#FF4D00] transition-colors"
+                      className="font-bold text-black underline underline-offset-2 hover:text-[#DC2626] transition-colors"
                     >
                       Refund Policy
                     </Link>
@@ -311,7 +311,7 @@ function RegisterForm() {
                 Already have an account?{' '}
                 <Link
                   href={`/login${redirectPath ? `?redirect=${encodeURIComponent(redirectPath)}` : ''}`}
-                  className="font-bold text-black underline underline-offset-4 hover:text-[#FF4D00] transition-colors"
+                  className="font-bold text-black underline underline-offset-4 hover:text-[#DC2626] transition-colors"
                 >
                   Sign In &rarr;
                 </Link>

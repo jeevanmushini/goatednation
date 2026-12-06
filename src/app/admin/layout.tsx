@@ -101,7 +101,7 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
   // 2. Access Denied / Not Authenticated or Non-Admin
   if (!isAuthenticated || !isAdmin) {
     return (
-      <div className="min-h-screen bg-[#FBFBFB] flex items-center justify-center p-4 selection:bg-[#FF4D00] selection:text-white">
+      <div className="min-h-screen bg-[#FBFBFB] flex items-center justify-center p-4 selection:bg-[#DC2626] selection:text-white">
         <div className="w-full max-w-lg bg-white border border-[#E5E5E5] rounded-xl p-6 sm:p-8 shadow-xs">
           {/* Header */}
           <div className="text-center mb-6">
@@ -169,12 +169,12 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
               <span className="text-xl font-mono font-bold tracking-tight text-black">
                 GOATED NATION
               </span>
-              <span className="text-[10px] font-mono px-2 py-0.5 rounded bg-[#FF4D00] text-white font-bold">
+              <span className="text-[10px] font-mono px-2 py-0.5 rounded bg-[#DC2626] text-white font-bold">
                 ADMIN
               </span>
             </Link>
             <div className="flex items-center space-x-1.5 mt-2">
-              <Shield className="w-3 h-3 text-[#FF4D00]" />
+              <Shield className="w-3 h-3 text-[#DC2626]" />
               <span className="text-[10px] font-mono text-[#666666] uppercase tracking-wider font-semibold">
                 JWT RBAC Verified
               </span>
@@ -244,7 +244,7 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
           className="flex items-center justify-between w-full px-3.5 py-2.5 rounded-lg bg-[#FAFAFA] hover:bg-[#F0F0F0] border border-[#EAEAEA] text-black text-xs font-mono transition-colors"
         >
           <span className="flex items-center">
-            <ExternalLink className="w-3.5 h-3.5 mr-2 text-[#FF4D00]" /> Live Storefront
+            <ExternalLink className="w-3.5 h-3.5 mr-2 text-[#DC2626]" /> Live Storefront
           </span>
           <span className="text-[10px] text-[#888888]">&rarr;</span>
         </Link>
@@ -273,7 +273,7 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
 
   // 3. Authenticated as ADMIN
   return (
-    <div className="flex min-h-screen bg-[#FBFBFB] text-black font-sans antialiased selection:bg-[#FF4D00] selection:text-white">
+    <div className="flex min-h-screen bg-[#FBFBFB] text-black font-sans antialiased selection:bg-[#DC2626] selection:text-white">
       {/* Desktop Sidebar Navigation */}
       <aside className="w-64 bg-white border-r border-[#EAEAEA] flex flex-col justify-between shrink-0 hidden md:flex">
         {renderSidebarContent()}

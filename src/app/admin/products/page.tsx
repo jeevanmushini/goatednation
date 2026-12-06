@@ -225,7 +225,7 @@ export default function AdminProductsPage() {
       {/* Header */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between pb-6 border-b border-[#EAEAEA] gap-4">
         <div>
-          <span className="text-xs font-mono font-bold uppercase tracking-widest text-[#FF4D00]">
+          <span className="text-xs font-mono font-bold uppercase tracking-widest text-[#DC2626]">
             CATALOG MANAGEMENT
           </span>
           <h1 className="text-2xl sm:text-3xl font-black text-black uppercase tracking-tight mt-1 flex items-center gap-2 font-mono">
@@ -307,7 +307,7 @@ export default function AdminProductsPage() {
                       </div>
                     </div>
                   </td>
-                  <td className="py-3 px-4 font-mono text-[#FF4D00] font-bold">{p.anime}</td>
+                  <td className="py-3 px-4 font-mono text-[#DC2626] font-bold">{p.anime}</td>
                   <td className="py-3 px-4 uppercase font-mono text-[#555555]">{p.category}</td>
                   <td className="py-3 px-4 font-mono font-bold text-black">
                     ₹{p.price.toLocaleString('en-IN')}
@@ -495,7 +495,7 @@ export default function AdminProductsPage() {
                 />
                 <label htmlFor="featureInNewArrivals" className="text-xs font-mono font-semibold text-black cursor-pointer flex items-center gap-1.5 select-none">
                   <span>FEATURE IN NEW ARRIVALS (新品上市)</span>
-                  <span className="text-[10px] text-[#FF4D00] uppercase font-bold">• SHOW ON HOMEPAGE</span>
+                  <span className="text-[10px] text-[#DC2626] uppercase font-bold">• SHOW ON HOMEPAGE</span>
                 </label>
               </div>
 
@@ -562,7 +562,7 @@ export default function AdminProductsPage() {
       {/* Floating Status Toast */}
       {showToast && (
         <div className="fixed bottom-6 right-6 z-50 bg-black text-white px-4 py-3 rounded-xl shadow-2xl border border-neutral-700 flex items-center space-x-2.5 font-mono text-xs animate-in fade-in slide-in-from-bottom-3 duration-200">
-          <div className="w-2 h-2 rounded-full bg-[#FF4D00] animate-pulse" />
+          <div className="w-2 h-2 rounded-full bg-[#DC2626] animate-pulse" />
           <span>{toastMessage}</span>
         </div>
       )}

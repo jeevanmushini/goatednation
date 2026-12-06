@@ -152,7 +152,7 @@ export default function AdminCouponsPage() {
         className="bg-white border border-[#E5E5E5] rounded-xl p-5 space-y-4"
       >
         <h2 className="text-xs font-bold uppercase tracking-wider text-black flex items-center space-x-2">
-          <Plus className="w-4 h-4 text-[#FF4D00]" />
+          <Plus className="w-4 h-4 text-[#DC2626]" />
           <span>Create / Update Promo Code</span>
         </h2>
 
@@ -258,7 +258,7 @@ export default function AdminCouponsPage() {
                   <tr key={c.id} className="hover:bg-[#FAFAFA]">
                     <td className="p-3.5">
                       <div className="inline-flex items-center space-x-1.5 font-bold text-black">
-                        <Tag className="w-3.5 h-3.5 text-[#FF4D00]" />
+                        <Tag className="w-3.5 h-3.5 text-[#DC2626]" />
                         <span>{c.code}</span>
                       </div>
                       {c.description && <div className="text-[10px] text-[#777777] mt-0.5">{c.description}</div>}

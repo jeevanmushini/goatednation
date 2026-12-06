@@ -4,7 +4,7 @@ import { ZeninFooter } from '../components/zenin/ZeninFooter';
 
 export default function NotFound() {
   return (
-    <div className="flex flex-col min-h-screen bg-[#FFFFFF] text-black antialiased selection:bg-[#FF4D00] selection:text-white">
+    <div className="flex flex-col min-h-screen bg-[#FFFFFF] text-black antialiased selection:bg-[#DC2626] selection:text-white">
       <ZeninHeader />
 
       <main className="flex-1 flex items-center justify-center py-24 px-4 text-center font-mono">

@@ -56,9 +56,9 @@ export const CartDrawer: React.FC = () => {
           {/* Header */}
           <div className="flex items-center justify-between px-6 py-4 border-b border-[#EAEAEA] bg-white">
             <div className="flex items-center space-x-2.5">
-              <ShoppingBag className="w-5 h-5 text-[#FF4D00]" />
+              <ShoppingBag className="w-5 h-5 text-[#DC2626]" />
               <h3 className="font-mono font-bold text-xs uppercase tracking-widest text-black flex items-center gap-1.5">
-                YOUR STREETWEAR BAG <span className="text-[#FF4D00]">({itemCount})</span>
+                YOUR STREETWEAR BAG <span className="text-[#DC2626]">({itemCount})</span>
               </h3>
             </div>
             <button
@@ -80,7 +80,7 @@ export const CartDrawer: React.FC = () => {
                   </span>
                 ) : (
                   <span className="text-[11px] font-mono">
-                    Add <strong className="text-[#FF4D00] font-mono">₹{amountRemaining}</strong> more for{' '}
+                    Add <strong className="text-[#DC2626] font-mono">₹{amountRemaining}</strong> more for{' '}
                     <strong className="text-black">FREE Express Shipping</strong>
                   </span>
                 )}
@@ -89,7 +89,7 @@ export const CartDrawer: React.FC = () => {
             </div>
             <div className="w-full h-1.5 bg-[#EAEAEA] rounded-full overflow-hidden">
               <div
-                className="h-full bg-[#FF4D00] transition-all duration-300"
+                className="h-full bg-[#DC2626] transition-all duration-300"
                 style={{ width: `${progressPercent}%` }}
               />
             </div>
@@ -99,7 +99,7 @@ export const CartDrawer: React.FC = () => {
           <div className="flex-1 overflow-y-auto px-6 py-4 space-y-3 bg-white">
             {items.length === 0 ? (
               <div className="h-full flex flex-col items-center justify-center text-center py-12">
-                <div className="w-16 h-16 rounded-full bg-[#FAFAFA] border border-[#EAEAEA] flex items-center justify-center text-[#FF4D00] mb-4">
+                <div className="w-16 h-16 rounded-full bg-[#FAFAFA] border border-[#EAEAEA] flex items-center justify-center text-[#DC2626] mb-4">
                   <ShoppingBag className="w-7 h-7" />
                 </div>
                 <h4 className="text-sm font-mono font-bold text-black uppercase tracking-wider mb-1">
@@ -111,7 +111,7 @@ export const CartDrawer: React.FC = () => {
                 <Link
                   href="/collections"
                   onClick={closeDrawer}
-                  className="px-6 py-2.5 rounded bg-black hover:bg-[#FF4D00] text-white font-mono font-bold text-xs uppercase tracking-widest transition-all shadow-sm"
+                  className="px-6 py-2.5 rounded bg-black hover:bg-[#DC2626] text-white font-mono font-bold text-xs uppercase tracking-widest transition-all shadow-sm"
                 >
                   EXPLORE NEW ARRIVALS &rarr;
                 </Link>
@@ -138,7 +138,7 @@ export const CartDrawer: React.FC = () => {
                   <div className="flex-1 min-w-0 flex flex-col justify-between">
                     <div>
                       <div className="flex items-start justify-between">
-                        <span className="text-[10px] font-mono uppercase text-[#FF4D00] font-bold tracking-wider">
+                        <span className="text-[10px] font-mono uppercase text-[#DC2626] font-bold tracking-wider">
                           {item.anime}
                         </span>
                         <button
@@ -225,7 +225,7 @@ export const CartDrawer: React.FC = () => {
                       placeholder="COUPON (E.G. WELCOME10)"
                       value={couponInput}
                       onChange={(e) => setCouponInput(e.target.value)}
-                      className="flex-1 bg-white border border-[#D5D5D5] rounded-lg px-3 py-1.5 text-xs text-black uppercase placeholder-[#888888] outline-none focus:border-[#FF4D00] font-mono"
+                      className="flex-1 bg-white border border-[#D5D5D5] rounded-lg px-3 py-1.5 text-xs text-black uppercase placeholder-[#888888] outline-none focus:border-[#DC2626] font-mono"
                     />
                     <button
                       onClick={() => {
@@ -234,7 +234,7 @@ export const CartDrawer: React.FC = () => {
                           setCouponInput('');
                         }
                       }}
-                      className="px-3.5 py-1.5 bg-black hover:bg-[#FF4D00] text-white text-xs font-mono font-bold rounded-lg transition-colors uppercase tracking-wider"
+                      className="px-3.5 py-1.5 bg-black hover:bg-[#DC2626] text-white text-xs font-mono font-bold rounded-lg transition-colors uppercase tracking-wider"
                     >
                       Apply
                     </button>
@@ -263,7 +263,7 @@ export const CartDrawer: React.FC = () => {
                 </div>
                 <div className="flex justify-between text-sm font-bold pt-2 border-t border-[#EAEAEA] text-black">
                   <span className="uppercase">Grand Total</span>
-                  <span className="font-mono text-[#FF4D00] text-base font-bold">₹{total.toLocaleString('en-IN')}</span>
+                  <span className="font-mono text-[#DC2626] text-base font-bold">₹{total.toLocaleString('en-IN')}</span>
                 </div>
               </div>
 
@@ -272,7 +272,7 @@ export const CartDrawer: React.FC = () => {
                 <button
                   data-testid="cart-checkout-btn"
                   onClick={() => setIsCheckoutOpen(true)}
-                  className="w-full py-3.5 rounded bg-black hover:bg-[#FF4D00] text-white font-mono font-bold text-xs uppercase tracking-widest flex items-center justify-center space-x-2 transition-all shadow-md cursor-pointer"
+                  className="w-full py-3.5 rounded bg-black hover:bg-[#DC2626] text-white font-mono font-bold text-xs uppercase tracking-widest flex items-center justify-center space-x-2 transition-all shadow-md cursor-pointer"
                 >
                   <span>INSTANT CHECKOUT</span>
                   <ArrowRight className="w-4 h-4" />

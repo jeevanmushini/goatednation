@@ -29,7 +29,7 @@ export function getReviewRequestEmailHtml(params: ReviewRequestParams): string {
   const content = `
     <!-- Top Kanji Badge -->
     <div style="text-align: center; margin-bottom: 24px;">
-      <span style="font-family: 'Courier New', Courier, monospace; font-size: 10px; font-weight: 700; letter-spacing: 0.25em; text-transform: uppercase; color: #FF4D00; background-color: #2A0E00; border: 1px solid #FF4D00; padding: 4px 14px; border-radius: 9999px; display: inline-block;">
+      <span style="font-family: 'Courier New', Courier, monospace; font-size: 10px; font-weight: 700; letter-spacing: 0.25em; text-transform: uppercase; color: #DC2626; background-color: #2A0505; border: 1px solid #DC2626; padding: 4px 14px; border-radius: 9999px; display: inline-block;">
         レビュー // RATE YOUR DROP
       </span>
       <h1 style="font-family: 'Courier New', Courier, monospace; font-size: 24px; font-weight: 800; text-transform: uppercase; letter-spacing: -0.02em; color: #000000; margin: 14px 0 6px 0;">
@@ -71,13 +71,13 @@ export function getReviewRequestEmailHtml(params: ReviewRequestParams): string {
     </div>
 
     <!-- Feedback Prompt Callout -->
-    <div style="background-color: #F8F8F8; border-left: 3px solid #FF4D00; padding: 12px 14px; margin-bottom: 24px; font-family: 'Courier New', Courier, monospace; font-size: 11px; color: #555555; line-height: 1.6;">
+    <div style="background-color: #F8F8F8; border-left: 3px solid #DC2626; padding: 12px 14px; margin-bottom: 24px; font-family: 'Courier New', Courier, monospace; font-size: 11px; color: #555555; line-height: 1.6;">
       <strong>WHY YOUR VOICE MATTERS:</strong> GOATED NATION drops are limited and non-restocked. Real collector feedback on sizing, silhouette drape, and wash durability guides future capsules.
     </div>
 
     <!-- CTA Button -->
     <div style="text-align: center; margin: 30px 0 10px 0;">
-      <a href="${reviewBaseUrl}" style="display: inline-block; background-color: #FF4D00; color: #FFFFFF; font-family: 'Courier New', Courier, monospace; font-size: 12px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.15em; padding: 14px 28px; border-radius: 4px; text-decoration: none;">
+      <a href="${reviewBaseUrl}" style="display: inline-block; background-color: #DC2626; color: #FFFFFF; font-family: 'Courier New', Courier, monospace; font-size: 12px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.15em; padding: 14px 28px; border-radius: 4px; text-decoration: none;">
         WRITE VERIFIED REVIEW &rarr;
       </a>
     </div>

@@ -65,7 +65,7 @@ export const OrderSituationGraph: React.FC<OrderSituationGraphProps> = ({
         <div>
           <div className="flex items-center space-x-2">
             <span className="inline-flex items-center space-x-1.5 text-[10px] font-bold uppercase tracking-widest px-2.5 py-0.5 bg-black text-white">
-              <Truck className="w-3 h-3 text-[#FF4D00]" />
+              <Truck className="w-3 h-3 text-[#DC2626]" />
               <span>LIVE ORDER TRACKING</span>
             </span>
             {tracking?.isLive ? (
@@ -109,7 +109,7 @@ export const OrderSituationGraph: React.FC<OrderSituationGraphProps> = ({
           {/* Percentage Bar Label */}
           <div className="flex items-center justify-between text-[10px] font-bold uppercase mb-4">
             <span className="text-[#666666]">SHIPMENT PROGRESS</span>
-            <span className="text-[#FF4D00]">{isCancelledOrRto ? upperOrderStatus : `${progressPercent}%`}</span>
+            <span className="text-[#DC2626]">{isCancelledOrRto ? upperOrderStatus : `${progressPercent}%`}</span>
           </div>
 
           {/* Straight Horizontal Line + Step Nodes */}
@@ -120,7 +120,7 @@ export const OrderSituationGraph: React.FC<OrderSituationGraphProps> = ({
               {/* Orange straight horizontal progress fill */}
               {!isCancelledOrRto && (
                 <div
-                  className="h-1.5 bg-[#FF4D00] rounded-full absolute top-0 left-0 transition-all duration-500"
+                  className="h-1.5 bg-[#DC2626] rounded-full absolute top-0 left-0 transition-all duration-500"
                   style={{ width: `${lineFillPercent}%` }}
                 />
               )}
@@ -137,9 +137,9 @@ export const OrderSituationGraph: React.FC<OrderSituationGraphProps> = ({
                       <div
                         className={`w-7 h-7 rounded-full flex items-center justify-center text-[11px] font-bold border-2 transition-all ${
                           isCompleted
-                            ? 'bg-[#FF4D00] border-[#FF4D00] text-white'
+                            ? 'bg-[#DC2626] border-[#DC2626] text-white'
                             : isCurrent
-                            ? 'bg-[#FF4D00] border-[#FF4D00] text-white ring-4 ring-[#FF4D00]/25'
+                            ? 'bg-[#DC2626] border-[#DC2626] text-white ring-4 ring-[#DC2626]/25'
                             : 'bg-white border-[#D5D5D5] text-[#999999]'
                         }`}
                       >
@@ -148,7 +148,7 @@ export const OrderSituationGraph: React.FC<OrderSituationGraphProps> = ({
                       <span
                         className={`mt-2.5 text-[10px] font-bold uppercase tracking-wider leading-tight ${
                           isCurrent
-                            ? 'text-[#FF4D00]'
+                            ? 'text-[#DC2626]'
                             : isActiveOrDone
                             ? 'text-black'
                             : 'text-[#888888]'
@@ -187,7 +187,7 @@ export const OrderSituationGraph: React.FC<OrderSituationGraphProps> = ({
         </div>
         <div>
           <span className="text-[9px] uppercase text-[#888888] block font-bold">EST. DELIVERY</span>
-          <span className="font-bold text-[#FF4D00] mt-0.5 block">
+          <span className="font-bold text-[#DC2626] mt-0.5 block">
             {tracking?.estimatedDelivery || '3 - 5 Business Days'}
           </span>
         </div>
@@ -215,7 +215,7 @@ export const OrderSituationGraph: React.FC<OrderSituationGraphProps> = ({
               >
                 <div className="flex items-start sm:items-center space-x-2">
                   {idx === 0 ? (
-                    <CheckCircle2 className="w-3.5 h-3.5 text-[#FF4D00] shrink-0 mt-0.5 sm:mt-0" />
+                    <CheckCircle2 className="w-3.5 h-3.5 text-[#DC2626] shrink-0 mt-0.5 sm:mt-0" />
                   ) : (
                     <MapPin className="w-3.5 h-3.5 text-[#777777] shrink-0 mt-0.5 sm:mt-0" />
                   )}

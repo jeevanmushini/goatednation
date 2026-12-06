@@ -267,7 +267,7 @@ export default function ProductDetailPage({
     Math.round(((product.originalPrice - product.price) / product.originalPrice) * 100);
 
   return (
-    <div className="flex flex-col min-h-screen bg-[#FFFFFF] text-black antialiased selection:bg-[#FF4D00] selection:text-white">
+    <div className="flex flex-col min-h-screen bg-[#FFFFFF] text-black antialiased selection:bg-[#DC2626] selection:text-white">
       <ZeninAnnouncementBar />
       <ZeninHeader />
 
@@ -445,7 +445,7 @@ export default function ProductDetailPage({
             <div>
               {/* Anime Franchise & Rating */}
               <div className="flex items-center justify-between">
-                <span className="text-[11px] font-mono font-bold uppercase tracking-widest text-[#FF4D00]">
+                <span className="text-[11px] font-mono font-bold uppercase tracking-widest text-[#DC2626]">
                   {product.anime}
                 </span>
                 <div className="flex items-center text-xs font-mono text-black">

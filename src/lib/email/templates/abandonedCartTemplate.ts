@@ -32,7 +32,7 @@ export function getAbandonedCartEmailHtml(params: AbandonedCartParams): string {
   const content = `
     <!-- Top Urgent Kanji Badge -->
     <div style="text-align: center; margin-bottom: 24px;">
-      <span style="font-family: 'Courier New', Courier, monospace; font-size: 10px; font-weight: 700; letter-spacing: 0.25em; text-transform: uppercase; color: #FF4D00; background-color: #2A0E00; border: 1px solid #FF4D00; padding: 4px 14px; border-radius: 9999px; display: inline-block;">
+      <span style="font-family: 'Courier New', Courier, monospace; font-size: 10px; font-weight: 700; letter-spacing: 0.25em; text-transform: uppercase; color: #DC2626; background-color: #2A0505; border: 1px solid #DC2626; padding: 4px 14px; border-radius: 9999px; display: inline-block;">
         カート復元 // BAG TEMPORARILY RESERVED
       </span>
       <h1 style="font-family: 'Courier New', Courier, monospace; font-size: 24px; font-weight: 800; text-transform: uppercase; letter-spacing: -0.02em; color: #000000; margin: 14px 0 6px 0;">
@@ -85,7 +85,7 @@ export function getAbandonedCartEmailHtml(params: AbandonedCartParams): string {
           <td style="font-size: 11px; color: #666666; text-transform: uppercase;">
             TOTAL ESTIMATED VALUE:
           </td>
-          <td align="right" style="font-size: 16px; font-weight: 800; color: #FF4D00;">
+          <td align="right" style="font-size: 16px; font-weight: 800; color: #DC2626;">
             ₹${totalAmount.toLocaleString('en-IN')}
           </td>
         </tr>
@@ -94,7 +94,7 @@ export function getAbandonedCartEmailHtml(params: AbandonedCartParams): string {
 
     <!-- Urgency Scarcity Banner -->
     <div style="background-color: #000000; border-radius: 8px; padding: 18px 20px; text-align: center; margin-bottom: 24px;">
-      <div style="font-family: 'Courier New', Courier, monospace; font-size: 11px; color: #FF4D00; font-weight: 700; letter-spacing: 0.15em; text-transform: uppercase; margin-bottom: 4px;">
+      <div style="font-family: 'Courier New', Courier, monospace; font-size: 11px; color: #DC2626; font-weight: 700; letter-spacing: 0.15em; text-transform: uppercase; margin-bottom: 4px;">
         LIMITED VAULT ALLOCATION
       </div>
       <div style="font-family: 'Courier New', Courier, monospace; font-size: 12px; color: #DDDDDD; line-height: 1.5;">
@@ -104,7 +104,7 @@ export function getAbandonedCartEmailHtml(params: AbandonedCartParams): string {
 
     <!-- 1-Click Restore CTA Button -->
     <div style="text-align: center; margin: 30px 0 10px 0;">
-      <a href="${restoreCartUrl}" style="display: inline-block; background-color: #FF4D00; color: #FFFFFF; font-family: 'Courier New', Courier, monospace; font-size: 13px; font-weight: 800; text-transform: uppercase; letter-spacing: 0.15em; padding: 16px 36px; border-radius: 4px; text-decoration: none; box-shadow: 0 4px 12px rgba(255, 77, 0, 0.3);">
+      <a href="${restoreCartUrl}" style="display: inline-block; background-color: #DC2626; color: #FFFFFF; font-family: 'Courier New', Courier, monospace; font-size: 13px; font-weight: 800; text-transform: uppercase; letter-spacing: 0.15em; padding: 16px 36px; border-radius: 4px; text-decoration: none; box-shadow: 0 4px 12px rgba(220, 38, 38, 0.3);">
         RESTORE BAG & COMPLETE CHECKOUT &rarr;
       </a>
     </div>

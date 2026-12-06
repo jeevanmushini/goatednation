@@ -175,7 +175,7 @@ export default function PrivacyPolicyPage() {
           <p><strong>Designation:</strong> Head of Legal & Data Protection</p>
           <p><strong>Corporate Entity:</strong> GOATED NATION PRIVATE LIMITED</p>
           <p><strong>Registered Address:</strong> Logistics Hub, Phase 1, Outer Ring Road, Peenya Industrial Area, Bengaluru, Karnataka, 560054, India</p>
-          <p><strong>Email:</strong> <a href="mailto:grievance@goatednation.com" className="text-[#FF4D00] font-bold underline">grievance@goatednation.com</a></p>
+          <p><strong>Email:</strong> <a href="mailto:grievance@goatednation.com" className="text-[#DC2626] font-bold underline">grievance@goatednation.com</a></p>
           <p className="text-[#888888] pt-1">
             <em>Statutory SLA: Acknowledgment within 48 hours; Redressal within 30 days under Rule 3(2) of the IT Rules 2021.</em>
           </p>

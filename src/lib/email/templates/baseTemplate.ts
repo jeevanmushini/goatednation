@@ -95,7 +95,7 @@ export function renderEmailLayout({ title, preheader, content }: BaseEmailLayout
           
           <!-- Top Pitch-Black Header Bar -->
           <tr>
-            <td bgcolor="#000000" style="background-color: #000000; padding: 20px 28px; border-bottom: 2px solid #FF4D00;">
+            <td bgcolor="#000000" style="background-color: #000000; padding: 20px 28px; border-bottom: 2px solid #DC2626;">
               <table width="100%" border="0" cellpadding="0" cellspacing="0">
                 <tr>
                   <td align="left" valign="middle">
@@ -103,7 +103,7 @@ export function renderEmailLayout({ title, preheader, content }: BaseEmailLayout
                       <span style="font-family: 'Courier New', Courier, monospace; font-size: 15px; font-weight: 900; letter-spacing: 0.22em; color: #FFFFFF; text-transform: uppercase;">
                         GOATED NATION
                       </span>
-                      <span style="font-family: sans-serif; font-size: 11px; letter-spacing: 0.15em; color: #FF4D00; margin-left: 6px; font-weight: 700;">
+                      <span style="font-family: sans-serif; font-size: 11px; letter-spacing: 0.15em; color: #DC2626; margin-left: 6px; font-weight: 700;">
                         // 東京
                       </span>
                     </a>

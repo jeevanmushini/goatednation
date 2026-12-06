@@ -90,7 +90,7 @@ export function getOrderConfirmationEmailHtml(params: OrderConfirmationParams): 
     <table width="100%" border="0" cellpadding="0" cellspacing="0">
       <tr>
         <td style="padding-bottom: 8px;">
-          <span style="display: inline-block; font-family: 'Courier New', Courier, monospace; font-size: 10px; font-weight: 700; letter-spacing: 0.22em; text-transform: uppercase; color: #FF4D00; background-color: #FFF2EC; padding: 4px 10px; border-radius: 2px; border: 1px solid #FFD4C2;">
+          <span style="display: inline-block; font-family: 'Courier New', Courier, monospace; font-size: 10px; font-weight: 700; letter-spacing: 0.22em; text-transform: uppercase; color: #DC2626; background-color: #FEF2F2; padding: 4px 10px; border-radius: 2px; border: 1px solid #FECACA;">
             ORDER CONFIRMED // 受注完了
           </span>
         </td>
@@ -139,10 +139,10 @@ export function getOrderConfirmationEmailHtml(params: OrderConfirmationParams): 
       ${
         discount > 0
           ? `<tr>
-              <td style="font-family: 'Courier New', Courier, monospace; font-size: 11px; color: #FF4D00; padding: 4px 0;">
+              <td style="font-family: 'Courier New', Courier, monospace; font-size: 11px; color: #DC2626; padding: 4px 0;">
                 DISCOUNT APPLIED
               </td>
-              <td align="right" style="font-family: 'Courier New', Courier, monospace; font-size: 11px; color: #FF4D00; padding: 4px 0;">
+              <td align="right" style="font-family: 'Courier New', Courier, monospace; font-size: 11px; color: #DC2626; padding: 4px 0;">
                 -₹${discount.toLocaleString('en-IN')}
               </td>
             </tr>`

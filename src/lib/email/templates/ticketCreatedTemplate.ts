@@ -99,7 +99,7 @@ export function getTicketCreatedEmailHtml({ ticket }: TicketCreatedEmailParams):
                   ticket.priority === 'URGENT'
                     ? 'background-color: #FEE2E2; color: #DC2626; border: 1px solid #FCA5A5;'
                     : ticket.priority === 'HIGH'
-                    ? 'background-color: #FFEDD5; color: #EA580C; border: 1px solid #FDBA74;'
+                    ? 'background-color: #FEE2E2; color: #DC2626; border: 1px solid #FECACA;'
                     : 'background-color: #EFF6FF; color: #2563EB; border: 1px solid #BFDBFE;'
                 }">
                   ${ticket.priority}

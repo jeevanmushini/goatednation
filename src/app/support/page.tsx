@@ -330,7 +330,7 @@ function SupportPortalContent() {
         {!createdTicket && (
           <div className="mb-8 p-4 sm:p-5 bg-white border border-[#E0E0E0] flex flex-col sm:flex-row sm:items-center justify-between gap-4 font-mono">
             <div>
-              <span className="text-[10px] font-bold uppercase text-[#FF4D00] block">
+              <span className="text-[10px] font-bold uppercase text-[#DC2626] block">
                 INSTANT SELF-SERVICE
               </span>
               <p className="text-xs text-black font-bold mt-0.5">
@@ -395,7 +395,7 @@ function SupportPortalContent() {
             {/* 1. QUICK ORDER CHECKER */}
             {!lookupDismissed && (
               <div className="bg-white border-2 border-black p-6 sm:p-8 font-mono shadow-xs">
-                <div className="flex items-center space-x-2 text-[10px] font-bold text-[#FF4D00] uppercase tracking-wider mb-1.5">
+                <div className="flex items-center space-x-2 text-[10px] font-bold text-[#DC2626] uppercase tracking-wider mb-1.5">
                   <Truck className="w-4 h-4" />
                   <span>QUICK ORDER CHECKER</span>
                 </div>
@@ -449,7 +449,7 @@ function SupportPortalContent() {
                         <span className="text-[10px] text-[#888888] uppercase block sm:text-right">
                           CURRENT STATUS
                         </span>
-                        <span className="text-xs font-black text-[#FF4D00] uppercase sm:text-right block">
+                        <span className="text-xs font-black text-[#DC2626] uppercase sm:text-right block">
                           {(lookupResult.tracking?.currentStatus || lookupResult.order?.status || 'ORDER_PLACED').replace(/_/g, ' ')}
                         </span>
                       </div>
@@ -549,7 +549,7 @@ function SupportPortalContent() {
             {/* 3. REQUEST FORM */}
             <form onSubmit={handleSubmitTicket} className="bg-white border-2 border-black p-6 sm:p-10 font-mono text-xs shadow-xs">
               <div className="border-b border-[#EEEEEE] pb-4 mb-6">
-                <span className="text-[10px] uppercase font-bold tracking-widest text-[#FF4D00]">
+                <span className="text-[10px] uppercase font-bold tracking-widest text-[#DC2626]">
                   STEP 2: ENTER YOUR DETAILS
                 </span>
                 <h3 className="text-base font-black uppercase text-black mt-1">
@@ -629,7 +629,7 @@ function SupportPortalContent() {
                       <span className="text-[10px] font-bold uppercase tracking-wider text-black">
                         RETURN &amp; REFUND DETAILS
                       </span>
-                      <Link href="/orders" className="text-[10px] font-bold text-[#FF4D00] underline">
+                      <Link href="/orders" className="text-[10px] font-bold text-[#DC2626] underline">
                         Schedule Instant Return in My Orders &rarr;
                       </Link>
                     </div>
@@ -718,7 +718,7 @@ function SupportPortalContent() {
                         <select
                           value={desiredSize}
                           onChange={(e) => setDesiredSize(e.target.value)}
-                          className="w-full px-3 py-2.5 bg-white border border-[#D5D5D5] text-xs font-mono outline-none focus:border-black font-bold text-[#FF4D00]"
+                          className="w-full px-3 py-2.5 bg-white border border-[#D5D5D5] text-xs font-mono outline-none focus:border-black font-bold text-[#DC2626]"
                         >
                           {['S', 'M', 'L', 'XL', 'XXL'].map((sz) => (
                             <option key={sz} value={sz}>{sz}</option>

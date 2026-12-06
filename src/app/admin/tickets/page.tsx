@@ -373,7 +373,7 @@ export default function AdminTicketsPage() {
           <span className="text-[10px] text-[#777777] uppercase block tracking-wider">
             PROCESSING
           </span>
-          <span className="text-2xl font-black text-[#EA580C] mt-1 block">
+          <span className="text-2xl font-black text-[#DC2626] mt-1 block">
             {metrics.inProgress}
           </span>
           <span className="text-[9px] text-[#999999] mt-0.5 block">In courier / QC transit</span>
@@ -474,7 +474,7 @@ export default function AdminTicketsPage() {
                           t.status === 'RESOLVED'
                             ? 'bg-green-100 text-green-800'
                             : t.status === 'IN_PROGRESS'
-                            ? 'bg-orange-100 text-orange-800'
+                            ? 'bg-red-100 text-red-800'
                             : 'bg-blue-100 text-blue-800'
                         }`}
                       >
@@ -566,7 +566,7 @@ export default function AdminTicketsPage() {
                     disabled={actionLoading}
                     className="px-3 py-1.5 bg-black text-white font-bold text-[10px] uppercase tracking-wider hover:bg-[#333333] flex items-center space-x-1.5"
                   >
-                    <RotateCcw className="w-3 h-3 text-[#FF4D00]" />
+                    <RotateCcw className="w-3 h-3 text-[#DC2626]" />
                     <span>1-CLICK SHIPROCKET REVERSE PICKUP</span>
                   </button>
 

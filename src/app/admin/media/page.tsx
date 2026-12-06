@@ -284,7 +284,7 @@ export default function AdminMediaPage() {
       {/* ── Header ── */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between pb-6 border-b border-[#EAEAEA] gap-4">
         <div>
-          <span className="text-xs font-mono font-bold uppercase tracking-widest text-[#FF4D00]">
+          <span className="text-xs font-mono font-bold uppercase tracking-widest text-[#DC2626]">
             DIGITAL ASSET STORAGE
           </span>
           <h1 className="text-2xl sm:text-3xl font-black text-black uppercase tracking-tight mt-1 flex items-center gap-2 font-mono">

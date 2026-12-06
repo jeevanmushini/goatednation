@@ -156,7 +156,7 @@ function SettingsContent() {
   }
 
   return (
-    <div className="flex flex-col min-h-screen bg-[#FBFBFB] text-black antialiased selection:bg-[#FF4D00] selection:text-white">
+    <div className="flex flex-col min-h-screen bg-[#FBFBFB] text-black antialiased selection:bg-[#DC2626] selection:text-white">
       <ZeninAnnouncementBar />
       <ZeninHeader />
 
@@ -187,14 +187,14 @@ function SettingsContent() {
               href="/orders"
               className="px-4 py-2.5 bg-white border border-[#D5D5D5] hover:border-black text-black text-xs font-mono font-bold uppercase tracking-wider flex items-center space-x-2 transition-colors"
             >
-              <ShoppingBag className="w-4 h-4 text-[#FF4D00]" />
+              <ShoppingBag className="w-4 h-4 text-[#DC2626]" />
               <span>My Orders</span>
             </Link>
             <Link
               href="/support"
               className="px-4 py-2.5 bg-black text-white text-xs font-mono font-bold uppercase tracking-wider hover:bg-[#222222] flex items-center space-x-2"
             >
-              <LifeBuoy className="w-4 h-4 text-[#FF4D00]" />
+              <LifeBuoy className="w-4 h-4 text-[#DC2626]" />
               <span>Support Desk</span>
             </Link>
           </div>
@@ -512,7 +512,7 @@ function SettingsContent() {
                               t.status === 'RESOLVED'
                                 ? 'bg-green-50 text-green-700 border-green-200'
                                 : t.status === 'IN_PROGRESS'
-                                ? 'bg-orange-50 text-orange-700 border-orange-200'
+                                ? 'bg-red-50 text-red-700 border-red-200'
                                 : t.status === 'WAITING_CUSTOMER'
                                 ? 'bg-amber-50 text-amber-800 border-amber-300'
                                 : 'bg-blue-50 text-blue-700 border-blue-200'
@@ -533,7 +533,7 @@ function SettingsContent() {
 
                       <div className="flex items-center space-x-2 text-black font-bold uppercase text-xs">
                         <span>VIEW LIVE THREAD</span>
-                        <ChevronRight className="w-4 h-4 text-[#FF4D00]" />
+                        <ChevronRight className="w-4 h-4 text-[#DC2626]" />
                       </div>
                     </div>
                   </Link>

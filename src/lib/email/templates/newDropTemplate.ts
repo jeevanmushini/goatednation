@@ -28,7 +28,7 @@ export function getNewDropEmailHtml(params: NewDropEmailParams): string {
     <table width="100%" border="0" cellpadding="0" cellspacing="0">
       <tr>
         <td style="padding-bottom: 8px;">
-          <span style="display: inline-block; font-family: 'Courier New', Courier, monospace; font-size: 10px; font-weight: 700; letter-spacing: 0.22em; text-transform: uppercase; color: #FF4D00; background-color: #FFF2EC; padding: 4px 10px; border-radius: 2px;">
+          <span style="display: inline-block; font-family: 'Courier New', Courier, monospace; font-size: 10px; font-weight: 700; letter-spacing: 0.22em; text-transform: uppercase; color: #DC2626; background-color: #FEF2F2; padding: 4px 10px; border-radius: 2px;">
             ${tagline}
           </span>
         </td>

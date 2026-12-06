@@ -19,7 +19,7 @@ export function getOtpEmailHtml({ name, otp, ttlMinutes = 10 }: OtpEmailParams):
     <table width="100%" border="0" cellpadding="0" cellspacing="0">
       <tr>
         <td style="padding-bottom: 8px;">
-          <span style="display: inline-block; font-family: 'Courier New', Courier, monospace; font-size: 10px; font-weight: 700; letter-spacing: 0.22em; text-transform: uppercase; color: #FF4D00; background-color: #FFF2EC; padding: 4px 10px; border-radius: 2px; border: 1px solid #FFD4C2;">
+          <span style="display: inline-block; font-family: 'Courier New', Courier, monospace; font-size: 10px; font-weight: 700; letter-spacing: 0.22em; text-transform: uppercase; color: #DC2626; background-color: #FEF2F2; padding: 4px 10px; border-radius: 2px; border: 1px solid #FECACA;">
             SECURITY ACCESS CLEARANCE // 認証コード
           </span>
         </td>
@@ -47,7 +47,7 @@ export function getOtpEmailHtml({ name, otp, ttlMinutes = 10 }: OtpEmailParams):
           <div style="font-family: 'Courier New', Courier, monospace; font-size: 34px; font-weight: 900; letter-spacing: 0.35em; color: #000000; padding: 12px 24px; background-color: #FFFFFF; border: 1px solid #E0E0E0; display: inline-block;">
             ${formattedOtp}
           </div>
-          <div style="font-family: 'Courier New', Courier, monospace; font-size: 11px; font-weight: 700; color: #FF4D00; letter-spacing: 0.1em; margin-top: 12px;">
+          <div style="font-family: 'Courier New', Courier, monospace; font-size: 11px; font-weight: 700; color: #DC2626; letter-spacing: 0.1em; margin-top: 12px;">
             VALID FOR ${ttlMinutes} MINUTES ONLY
           </div>
         </td>

@@ -197,7 +197,7 @@ function ForgotPasswordForm() {
   };
 
   return (
-    <div className="flex flex-col min-h-screen bg-[#FFFFFF] text-black antialiased selection:bg-[#FF4D00] selection:text-white">
+    <div className="flex flex-col min-h-screen bg-[#FFFFFF] text-black antialiased selection:bg-[#DC2626] selection:text-white">
       {/* 1. Zenin Announcement Bar */}
       <ZeninAnnouncementBar />
 
@@ -309,7 +309,7 @@ function ForgotPasswordForm() {
                         type="button"
                         onClick={handleResendOtp}
                         disabled={isLoading}
-                        className="text-[10px] font-mono font-bold text-black hover:text-[#FF4D00] inline-flex items-center space-x-1 transition-colors"
+                        className="text-[10px] font-mono font-bold text-black hover:text-[#DC2626] inline-flex items-center space-x-1 transition-colors"
                       >
                         <RotateCw className="w-3 h-3 mr-1" />
                         <span>Resend Code</span>

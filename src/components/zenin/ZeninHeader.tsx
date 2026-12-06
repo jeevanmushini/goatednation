@@ -108,7 +108,7 @@ export const ZeninHeader: React.FC = () => {
                   settings.brandName.includes(' ') ? (
                     <>
                       {settings.brandName.split(' ')[0]}
-                      <span className="text-[#FF4D00]">
+                      <span className="text-[#DC2626]">
                         {settings.brandName.slice(settings.brandName.indexOf(' ') + 1)}
                       </span>
                     </>
@@ -117,7 +117,7 @@ export const ZeninHeader: React.FC = () => {
                   )
                 ) : (
                   <>
-                    GOATED<span className="text-[#FF4D00]">NATION</span>
+                    GOATED<span className="text-[#DC2626]">NATION</span>
                   </>
                 )}
               </span>
@@ -229,7 +229,7 @@ export const ZeninHeader: React.FC = () => {
                     )}
                   </div>
                   {isAdmin && (
-                    <span className="w-2 h-2 rounded-full bg-[#FF4D00] shrink-0" title="Admin Clearance" />
+                    <span className="w-2 h-2 rounded-full bg-[#DC2626] shrink-0" title="Admin Clearance" />
                   )}
                 </button>
 
@@ -244,7 +244,7 @@ export const ZeninHeader: React.FC = () => {
                       <div className="mt-1.5 flex items-center space-x-1.5">
                         <span
                           className={`text-[9px] font-mono font-bold px-2 py-0.5 rounded uppercase tracking-wider ${
-                            isAdmin ? 'bg-[#FF4D00] text-white' : 'bg-black text-white'
+                            isAdmin ? 'bg-[#DC2626] text-white' : 'bg-black text-white'
                           }`}
                         >
                           {user.role}
@@ -269,7 +269,7 @@ export const ZeninHeader: React.FC = () => {
                         <Link
                           href="/admin"
                           onClick={() => setIsUserMenuOpen(false)}
-                          className="flex items-center space-x-2.5 px-4 py-2 text-xs font-mono font-bold text-[#FF4D00] hover:bg-orange-50 transition-colors"
+                          className="flex items-center space-x-2.5 px-4 py-2 text-xs font-mono font-bold text-[#DC2626] hover:bg-red-50 transition-colors"
                         >
                           <Shield className="w-3.5 h-3.5" />
                           <span>Admin Control Center</span>
@@ -336,7 +336,7 @@ export const ZeninHeader: React.FC = () => {
             >
               <ShoppingBag className="w-4 h-4 stroke-[2]" />
               {mounted && itemCount > 0 && (
-                <span className="absolute -top-1.5 -right-1.5 w-4 h-4 rounded-full bg-[#FF4D00] text-white text-[9px] font-mono font-bold flex items-center justify-center">
+                <span className="absolute -top-1.5 -right-1.5 w-4 h-4 rounded-full bg-[#DC2626] text-white text-[9px] font-mono font-bold flex items-center justify-center">
                   {itemCount}
                 </span>
               )}
@@ -371,7 +371,7 @@ export const ZeninHeader: React.FC = () => {
               <Link
                 href="/#new-arrivals"
                 onClick={() => setIsMobileMenuOpen(false)}
-                className="block py-2 text-[#FF4D00] font-bold uppercase"
+                className="block py-2 text-[#DC2626] font-bold uppercase"
               >
                 New Arrivals (新品上市)
               </Link>
@@ -408,7 +408,7 @@ export const ZeninHeader: React.FC = () => {
                       <span className="text-[11px] font-bold text-black uppercase">{user.name}</span>
                       <span
                         className={`text-[9px] px-2 py-0.5 rounded font-bold uppercase ${
-                          isAdmin ? 'bg-[#FF4D00] text-white' : 'bg-black text-white'
+                          isAdmin ? 'bg-[#DC2626] text-white' : 'bg-black text-white'
                         }`}
                       >
                         {user.role}
@@ -439,7 +439,7 @@ export const ZeninHeader: React.FC = () => {
                       <Link
                         href="/admin"
                         onClick={() => setIsMobileMenuOpen(false)}
-                        className="block py-1.5 text-[#FF4D00] font-bold uppercase"
+                        className="block py-1.5 text-[#DC2626] font-bold uppercase"
                       >
                         Admin Portal &rarr;
                       </Link>

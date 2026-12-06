@@ -28,8 +28,8 @@ export function getShippingUpdateEmailHtml(params: ShippingUpdateParams): string
   let statusTitle = 'PACKAGE DISPATCHED';
   let statusBadge = 'DISPATCHED // 発送済み';
   let statusDescription = 'Your parcel has departed our fulfillment warehouse and has been handed over to the courier.';
-  let badgeColor = '#FF4D00';
-  let badgeBg = '#FFF2EC';
+  let badgeColor = '#DC2626';
+  let badgeBg = '#FEF2F2';
 
   const normalizedStatus = status.toLowerCase();
   if (normalizedStatus.includes('out_for_delivery') || normalizedStatus.includes('out for delivery')) {

@@ -86,7 +86,7 @@ function LoginForm() {
   };
 
   return (
-    <div className="flex flex-col min-h-screen bg-[#FFFFFF] text-black antialiased selection:bg-[#FF4D00] selection:text-white">
+    <div className="flex flex-col min-h-screen bg-[#FFFFFF] text-black antialiased selection:bg-[#DC2626] selection:text-white">
       {/* 1. Zenin Announcement Bar */}
       <ZeninAnnouncementBar />
 
@@ -250,7 +250,7 @@ function LoginForm() {
                 Don&apos;t have an account yet?{' '}
                 <Link
                   href={`/register${redirectPath ? `?redirect=${encodeURIComponent(redirectPath)}` : ''}`}
-                  className="font-bold text-black underline underline-offset-4 hover:text-[#FF4D00] transition-colors"
+                  className="font-bold text-black underline underline-offset-4 hover:text-[#DC2626] transition-colors"
                 >
                   Create Account &rarr;
                 </Link>

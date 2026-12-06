@@ -42,7 +42,7 @@ export default function RefundAndExchangePage() {
       {/* Key Highlights */}
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
         <div className="p-3.5 border border-[#E5E5E5] rounded-lg bg-[#FAFAFA]">
-          <Clock className="w-4 h-4 text-[#FF4D00] mb-1.5" />
+          <Clock className="w-4 h-4 text-[#DC2626] mb-1.5" />
           <div className="font-bold text-black text-[11px] uppercase">7-Day Returns</div>
           <p className="text-[10px] text-[#666666] m-0 mt-1">
             Easy returns &amp; size exchanges within 7 days of delivery.

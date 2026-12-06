@@ -368,13 +368,13 @@ function OrdersContent() {
                     : isCancelledOrRefunded
                     ? 'bg-[#FEE2E2] text-[#991B1B] border border-[#FCA5A5]'
                     : isReturnRequested
-                    ? 'bg-[#FFF7ED] text-[#C2410C] border border-[#FDBA74]'
+                    ? 'bg-[#FEF2F2] text-[#B91C1C] border border-[#FECACA]'
                     : 'bg-black text-white'
                 }`}
               >
                 {statusStr.replace(/_/g, ' ')}
               </span>
-              <span className="text-xs font-mono font-bold text-[#FF4D00]">
+              <span className="text-xs font-mono font-bold text-[#DC2626]">
                 Total: ₹{Number(order.totalAmount || 0).toLocaleString('en-IN')}
               </span>
               {order.shippingAddress?.paymentMethod && (
@@ -407,7 +407,7 @@ function OrdersContent() {
               onClick={() => handleToggleTrack(order)}
               className={`inline-flex items-center space-x-1.5 px-3.5 py-2 font-bold uppercase transition-colors cursor-pointer ${
                 isExpanded
-                  ? 'bg-[#FF4D00] text-white'
+                  ? 'bg-[#DC2626] text-white'
                   : 'bg-white border-2 border-black text-black hover:bg-black hover:text-white'
               }`}
             >
@@ -438,7 +438,7 @@ function OrdersContent() {
                   setReturnReason('Size / fit did not match');
                   setReturnTargetOrder(order);
                 }}
-                className="inline-flex items-center space-x-1.5 px-3.5 py-2 bg-[#FFF7ED] border border-[#FF4D00] text-[#FF4D00] hover:bg-[#FF4D00] hover:text-white font-bold uppercase transition-colors cursor-pointer"
+                className="inline-flex items-center space-x-1.5 px-3.5 py-2 bg-[#FEF2F2] border border-[#DC2626] text-[#DC2626] hover:bg-[#DC2626] hover:text-white font-bold uppercase transition-colors cursor-pointer"
               >
                 <RotateCcw className="w-3.5 h-3.5" />
                 <span>Return / Exchange</span>
@@ -545,7 +545,7 @@ function OrdersContent() {
                         setReturnReason('Size / fit did not match');
                         setReturnTargetOrder(order);
                       }}
-                      className="text-[10px] uppercase font-bold text-[#FF4D00] hover:underline cursor-pointer"
+                      className="text-[10px] uppercase font-bold text-[#DC2626] hover:underline cursor-pointer"
                     >
                       [ SWAP SIZE ]
                     </button>
@@ -572,7 +572,7 @@ function OrdersContent() {
   };
 
   return (
-    <div className="flex flex-col min-h-screen bg-[#FBFBFB] text-black antialiased selection:bg-[#FF4D00] selection:text-white">
+    <div className="flex flex-col min-h-screen bg-[#FBFBFB] text-black antialiased selection:bg-[#DC2626] selection:text-white">
       <ZeninAnnouncementBar />
       <ZeninHeader />
 
@@ -611,7 +611,7 @@ function OrdersContent() {
               href="/support"
               className="px-4 py-2.5 bg-black text-white text-xs font-mono font-bold uppercase tracking-wider hover:bg-[#222222] flex items-center space-x-2"
             >
-              <LifeBuoy className="w-4 h-4 text-[#FF4D00]" />
+              <LifeBuoy className="w-4 h-4 text-[#DC2626]" />
               <span>Support</span>
             </Link>
           </div>
@@ -649,7 +649,7 @@ function OrdersContent() {
           <div>
             <div className="flex items-center justify-between mb-4">
               <h2 className="text-sm font-mono font-bold uppercase tracking-wider text-black flex items-center gap-2">
-                <span className="w-2.5 h-2.5 bg-[#FF4D00] rounded-full animate-pulse" />
+                <span className="w-2.5 h-2.5 bg-[#DC2626] rounded-full animate-pulse" />
                 <span>ACTIVE ORDERS &amp; LIVE TRACKING</span>
               </h2>
               <span className="text-[11px] font-mono text-[#777777]">
@@ -836,7 +836,7 @@ function OrdersContent() {
                   <select
                     value={desiredSize}
                     onChange={(e) => setDesiredSize(e.target.value)}
-                    className="w-full px-3 py-2 border border-[#D5D5D5] bg-white text-xs font-mono outline-none focus:border-black font-bold text-[#FF4D00]"
+                    className="w-full px-3 py-2 border border-[#D5D5D5] bg-white text-xs font-mono outline-none focus:border-black font-bold text-[#DC2626]"
                   >
                     {['S', 'M', 'L', 'XL', 'XXL'].map((sz) => (
                       <option key={sz} value={sz}>

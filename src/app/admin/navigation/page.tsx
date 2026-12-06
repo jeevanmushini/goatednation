@@ -74,7 +74,7 @@ export default function AdminNavigationPage() {
     <div className="space-y-6 max-w-4xl">
       <div className="flex flex-col sm:flex-row sm:items-center justify-between pb-6 border-b border-[#EAEAEA] gap-4">
         <div>
-          <span className="text-xs font-mono font-bold uppercase tracking-widest text-[#FF4D00]">
+          <span className="text-xs font-mono font-bold uppercase tracking-widest text-[#DC2626]">
             STOREFRONT NAVIGATION
           </span>
           <h1 className="text-2xl sm:text-3xl font-black text-black uppercase tracking-tight mt-1 flex items-center gap-2 font-mono">
@@ -117,7 +117,7 @@ export default function AdminNavigationPage() {
                 <div className="flex items-center space-x-2">
                   <span className="font-bold text-sm text-black font-mono">{item.label}</span>
                   {item.badge && (
-                    <span className="text-[10px] font-mono font-bold px-2 py-0.5 rounded bg-[#FF4D00]/10 text-[#FF4D00]">
+                    <span className="text-[10px] font-mono font-bold px-2 py-0.5 rounded bg-[#DC2626]/10 text-[#DC2626]">
                       {item.badge}
                     </span>
                   )}

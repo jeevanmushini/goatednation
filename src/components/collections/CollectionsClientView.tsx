@@ -210,7 +210,7 @@ export default function CollectionsClientView({
   const isPriceFiltered = minPrice !== '' || maxPrice !== '';
 
   return (
-    <div className="flex flex-col min-h-screen bg-[#FFFFFF] text-black antialiased selection:bg-[#FF4D00] selection:text-white">
+    <div className="flex flex-col min-h-screen bg-[#FFFFFF] text-black antialiased selection:bg-[#DC2626] selection:text-white">
       {/* 1. Zenin Announcement Bar (Top) */}
       <ZeninAnnouncementBar />
 
@@ -305,7 +305,7 @@ export default function CollectionsClientView({
               >
                 <span>Price</span>
                 {isPriceFiltered && (
-                  <span className="w-1.5 h-1.5 bg-[#FF4D00] rounded-full" />
+                  <span className="w-1.5 h-1.5 bg-[#DC2626] rounded-full" />
                 )}
                 <ChevronDown
                   className={`w-3.5 h-3.5 transition-transform duration-200 ${

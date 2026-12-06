@@ -185,7 +185,7 @@ const ProductCard: React.FC<{
       <Link href={`/products/${product.slug}`} className="block">
         {/* Product Info */}
         <div className="space-y-1">
-          <h3 className="text-[11px] sm:text-xs font-mono font-bold text-[#111111] uppercase tracking-wider line-clamp-1 group-hover:text-[#FF4D00] transition-colors">
+          <h3 className="text-[11px] sm:text-xs font-mono font-bold text-[#111111] uppercase tracking-wider line-clamp-1 group-hover:text-[#DC2626] transition-colors">
             {product.title}
           </h3>
 

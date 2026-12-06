@@ -37,7 +37,7 @@ export const ZeninFooter: React.FC = () => {
             <span className="text-[11px] font-mono font-bold tracking-[0.2em] uppercase text-white">
               {settings?.brandName || 'GOATED NATION'}
             </span>
-            <span className="text-[9px] font-mono text-[#FF4D00] bg-[#FF4D00]/10 border border-[#FF4D00]/20 px-1.5 py-0.2 rounded uppercase">
+            <span className="text-[9px] font-mono text-[#DC2626] bg-[#DC2626]/10 border border-[#DC2626]/20 px-1.5 py-0.2 rounded uppercase">
               東京 // BLR
             </span>
           </div>
@@ -57,7 +57,7 @@ export const ZeninFooter: React.FC = () => {
                   value={email}
                   onChange={(e) => setEmail(e.target.value)}
                   placeholder="Enter email for private drops..."
-                  className="bg-[#121212] border border-[#222222] focus:border-[#FF4D00] focus:bg-black rounded-l px-2.5 py-1 text-[11px] text-white placeholder-[#555555] font-mono outline-none transition-colors w-full sm:w-56 h-7"
+                  className="bg-[#121212] border border-[#222222] focus:border-[#DC2626] focus:bg-black rounded-l px-2.5 py-1 text-[11px] text-white placeholder-[#555555] font-mono outline-none transition-colors w-full sm:w-56 h-7"
                 />
                 <button
                   type="submit"
@@ -138,7 +138,7 @@ export const ZeninFooter: React.FC = () => {
             <span className="text-[#333333]">&bull;</span>
             <Link
               href="/support"
-              className="text-white font-bold hover:text-[#FF4D00] transition-colors"
+              className="text-white font-bold hover:text-[#DC2626] transition-colors"
             >
               Support Desk
             </Link>

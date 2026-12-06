@@ -42,7 +42,7 @@ export default function WishlistPage() {
   };
 
   return (
-    <div className="flex flex-col min-h-screen bg-[#FFFFFF] text-black antialiased selection:bg-[#FF4D00] selection:text-white">
+    <div className="flex flex-col min-h-screen bg-[#FFFFFF] text-black antialiased selection:bg-[#DC2626] selection:text-white">
       <ZeninAnnouncementBar />
       <ZeninHeader />
 
@@ -111,7 +111,7 @@ export default function WishlistPage() {
 
                 <div className="space-y-1">
                   <Link href={`/products/${product.slug}`} className="block">
-                    <h3 className="text-xs font-mono font-medium text-black uppercase tracking-tight line-clamp-1 hover:text-[#FF4D00] transition-colors">
+                    <h3 className="text-xs font-mono font-medium text-black uppercase tracking-tight line-clamp-1 hover:text-[#DC2626] transition-colors">
                       {product.title}
                     </h3>
                   </Link>

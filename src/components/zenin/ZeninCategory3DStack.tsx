@@ -285,7 +285,7 @@ export const ZeninCategory3DStack: React.FC<ZeninCategory3DStackProps> = ({ init
 
                     {/* Card Internal Labels */}
                     <div className="absolute bottom-5 sm:bottom-6 left-5 sm:left-6 right-5 sm:right-6 text-white text-left pointer-events-none">
-                      <span className="text-[10px] font-mono tracking-widest text-[#FF4D00] uppercase font-bold">
+                      <span className="text-[10px] font-mono tracking-widest text-[#DC2626] uppercase font-bold">
                         {item.category}
                       </span>
                       <h3 className="text-xs sm:text-base font-mono font-bold uppercase tracking-wider mt-0.5 line-clamp-1">

@@ -166,7 +166,7 @@ export const ProductReviewsSection: React.FC<ProductReviewsSectionProps> = ({
       {/* Section Header */}
       <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4 mb-8">
         <div>
-          <div className="inline-flex items-center space-x-2 text-[10px] font-mono tracking-[0.25em] uppercase text-[#FF4D00] bg-orange-50 px-2.5 py-1 rounded-full mb-2 border border-orange-200">
+          <div className="inline-flex items-center space-x-2 text-[10px] font-mono tracking-[0.25em] uppercase text-[#DC2626] bg-red-50 px-2.5 py-1 rounded-full mb-2 border border-red-200">
             <Sparkles className="w-3 h-3" />
             <span>VERIFIED BUYER FEEDBACK</span>
           </div>
@@ -182,7 +182,7 @@ export const ProductReviewsSection: React.FC<ProductReviewsSectionProps> = ({
           onClick={() => setIsModalOpen(true)}
           className="inline-flex items-center justify-center space-x-2 px-5 py-3 rounded-lg bg-black hover:bg-[#222222] text-white font-mono text-xs font-bold uppercase tracking-wider transition-all active:scale-95 shadow-sm"
         >
-          <MessageSquarePlus className="w-4 h-4 text-[#FF4D00]" />
+          <MessageSquarePlus className="w-4 h-4 text-[#DC2626]" />
           <span>WRITE A REVIEW</span>
         </button>
       </div>
@@ -203,7 +203,7 @@ export const ProductReviewsSection: React.FC<ProductReviewsSectionProps> = ({
                 key={star}
                 className={`w-4 h-4 ${
                   star <= Math.round(stats.average)
-                    ? 'fill-[#FF4D00] text-[#FF4D00]'
+                    ? 'fill-[#DC2626] text-[#DC2626]'
                     : 'text-[#D5D5D5]'
                 }`}
               />
@@ -227,8 +227,8 @@ export const ProductReviewsSection: React.FC<ProductReviewsSectionProps> = ({
               <div key={star} className="flex items-center space-x-3 text-xs font-mono">
                 <button
                   onClick={() => setFilterRating(filterRating === star ? 'all' : star)}
-                  className={`w-12 text-left font-bold flex items-center space-x-1 hover:text-[#FF4D00] ${
-                    filterRating === star ? 'text-[#FF4D00]' : 'text-black'
+                  className={`w-12 text-left font-bold flex items-center space-x-1 hover:text-[#DC2626] ${
+                    filterRating === star ? 'text-[#DC2626]' : 'text-black'
                   }`}
                 >
                   <span>{star}</span>
@@ -322,7 +322,7 @@ export const ProductReviewsSection: React.FC<ProductReviewsSectionProps> = ({
                           key={star}
                           className={`w-3.5 h-3.5 ${
                             star <= rev.rating
-                              ? 'fill-[#FF4D00] text-[#FF4D00]'
+                              ? 'fill-[#DC2626] text-[#DC2626]'
                               : 'text-[#E0E0E0]'
                           }`}
                         />
@@ -378,7 +378,7 @@ export const ProductReviewsSection: React.FC<ProductReviewsSectionProps> = ({
             {/* Modal Header */}
             <div className="flex items-center justify-between pb-4 border-b border-[#EAEAEA]">
               <div>
-                <span className="text-[10px] font-mono tracking-widest text-[#FF4D00] uppercase font-bold">
+                <span className="text-[10px] font-mono tracking-widest text-[#DC2626] uppercase font-bold">
                   FEEDBACK ARCHIVE
                 </span>
                 <h3 className="text-base font-bold text-black uppercase mt-0.5">
@@ -431,7 +431,7 @@ export const ProductReviewsSection: React.FC<ProductReviewsSectionProps> = ({
                         <Star
                           className={`w-6 h-6 ${
                             star <= (hoverRating || formRating)
-                              ? 'fill-[#FF4D00] text-[#FF4D00]'
+                              ? 'fill-[#DC2626] text-[#DC2626]'
                               : 'text-[#D5D5D5]'
                           }`}
                         />

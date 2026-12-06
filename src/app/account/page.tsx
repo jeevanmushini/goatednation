@@ -45,7 +45,7 @@ export default function AccountPage() {
   const isAdmin = user.role === 'ADMIN';
 
   return (
-    <div className="flex flex-col min-h-screen bg-[#FFFFFF] text-black antialiased selection:bg-[#FF4D00] selection:text-white">
+    <div className="flex flex-col min-h-screen bg-[#FFFFFF] text-black antialiased selection:bg-[#DC2626] selection:text-white">
       <ZeninAnnouncementBar />
       <ZeninHeader />
 
@@ -67,7 +67,7 @@ export default function AccountPage() {
                 href="/admin"
                 className="px-4 py-2 rounded-lg bg-black hover:bg-[#222222] text-white text-xs font-mono uppercase tracking-wider font-bold flex items-center space-x-2 transition-all shadow-sm"
               >
-                <Shield className="w-3.5 h-3.5 text-[#FF4D00]" />
+                <Shield className="w-3.5 h-3.5 text-[#DC2626]" />
                 <span>Admin Portal</span>
                 <ArrowRight className="w-3.5 h-3.5" />
               </Link>
@@ -119,7 +119,7 @@ export default function AccountPage() {
                     <span
                       className={`inline-flex items-center space-x-1 px-2.5 py-0.5 rounded text-[10px] font-mono font-bold uppercase tracking-wider ${
                         isAdmin
-                          ? 'bg-[#FF4D00] text-white shadow-xs'
+                          ? 'bg-[#DC2626] text-white shadow-xs'
                           : 'bg-black text-white'
                       }`}
                     >
@@ -149,9 +149,9 @@ export default function AccountPage() {
 
             {/* Admin Privilege Banner if Admin */}
             {isAdmin && (
-              <div className="mt-6 pt-6 border-t border-[#EAEAEA] flex items-center justify-between bg-orange-50/70 border border-orange-200/60 rounded-lg p-4">
+              <div className="mt-6 pt-6 border-t border-[#EAEAEA] flex items-center justify-between bg-red-50/70 border border-red-200/60 rounded-lg p-4">
                 <div className="flex items-center space-x-3">
-                  <div className="w-8 h-8 rounded-full bg-[#FF4D00] text-white flex items-center justify-center shrink-0">
+                  <div className="w-8 h-8 rounded-full bg-[#DC2626] text-white flex items-center justify-center shrink-0">
                     <Shield className="w-4 h-4" />
                   </div>
                   <div>
@@ -165,7 +165,7 @@ export default function AccountPage() {
                 </div>
                 <Link
                   href="/admin"
-                  className="px-3.5 py-1.5 bg-[#FF4D00] hover:bg-[#e04400] text-white rounded text-[11px] font-mono uppercase font-bold tracking-wider transition-colors shrink-0"
+                  className="px-3.5 py-1.5 bg-[#DC2626] hover:bg-[#B91C1C] text-white rounded text-[11px] font-mono uppercase font-bold tracking-wider transition-colors shrink-0"
                 >
                   Enter Portal &rarr;
                 </Link>

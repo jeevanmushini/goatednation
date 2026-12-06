@@ -66,7 +66,7 @@ export default function PoliciesIndexPage() {
   return (
     <div className="space-y-6 font-mono">
       <div className="border-b border-[#E5E5E5] pb-5">
-        <span className="text-[10px] font-bold uppercase tracking-[0.25em] text-[#FF4D00]">
+        <span className="text-[10px] font-bold uppercase tracking-[0.25em] text-[#DC2626]">
           STATUTORY REGISTRY // 法定規約
         </span>
         <h1 className="text-xl sm:text-2xl font-bold uppercase tracking-tight text-black mt-1">
@@ -88,12 +88,12 @@ export default function PoliciesIndexPage() {
             >
               <div className="space-y-2">
                 <div className="flex items-center justify-between">
-                  <Icon className="w-5 h-5 text-black group-hover:text-[#FF4D00] transition-colors" />
+                  <Icon className="w-5 h-5 text-black group-hover:text-[#DC2626] transition-colors" />
                   <span className="text-[9px] uppercase tracking-wider px-2 py-0.5 rounded bg-white border border-[#E5E5E5] text-[#666666]">
                     {card.statute}
                   </span>
                 </div>
-                <h2 className="text-sm font-bold uppercase text-black group-hover:text-[#FF4D00] transition-colors">
+                <h2 className="text-sm font-bold uppercase text-black group-hover:text-[#DC2626] transition-colors">
                   {card.title}
                 </h2>
                 <p className="text-[11px] text-[#666666] leading-relaxed">{card.summary}</p>

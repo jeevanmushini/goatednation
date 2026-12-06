@@ -81,7 +81,7 @@ export default function AdminOverviewPage() {
             target="_blank"
             className="px-5 py-3 rounded bg-[#FAFAFA] hover:bg-[#F0F0F0] border border-[#EAEAEA] text-black font-mono text-xs flex items-center justify-center space-x-2 transition-colors uppercase tracking-wider"
           >
-            <Eye className="w-4 h-4 text-[#FF4D00]" />
+            <Eye className="w-4 h-4 text-[#DC2626]" />
             <span>Preview Store</span>
           </Link>
         </div>
@@ -157,7 +157,7 @@ export default function AdminOverviewPage() {
               href="/admin/shipping"
               className="p-5 rounded-lg bg-white border border-[#EAEAEA] hover:border-black transition-all space-y-2 group shadow-sm"
             >
-              <div className="w-9 h-9 rounded bg-[#FAFAFA] border border-[#EAEAEA] text-[#FF4D00] flex items-center justify-center">
+              <div className="w-9 h-9 rounded bg-[#FAFAFA] border border-[#EAEAEA] text-[#DC2626] flex items-center justify-center">
                 <Truck className="w-4 h-4" />
               </div>
               <h3 className="font-mono font-bold text-xs sm:text-sm text-black group-hover:underline">

@@ -197,7 +197,7 @@ export default function ProductImagesManager({
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
         <div>
           <label className="text-xs font-mono text-[#555555] uppercase tracking-wider font-semibold">
-            Product Images &amp; Hover Gallery ({images.length}) <span className="text-[#FF4D00]">*</span>
+            Product Images &amp; Hover Gallery ({images.length}) <span className="text-[#DC2626]">*</span>
           </label>
           <p className="text-[10px] font-mono text-[#777777]">
             Image #1 is primary cover. Images #2+ cycle on card hover &amp; appear in the product gallery.

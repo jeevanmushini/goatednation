@@ -116,7 +116,7 @@ export default function AdminTeamPage() {
   };
 
   return (
-    <div className="space-y-8 pb-16 font-mono text-black selection:bg-[#FF4D00] selection:text-white">
+    <div className="space-y-8 pb-16 font-mono text-black selection:bg-[#DC2626] selection:text-white">
       {/* 1. Header Section */}
       <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 border-b border-[#EAEAEA] pb-6">
         <div>
@@ -124,7 +124,7 @@ export default function AdminTeamPage() {
             チーム管理 // SYNDICATE STAFF & CLEARANCE PROTOCOL
           </span>
           <h1 className="text-2xl font-bold tracking-tight uppercase flex items-center space-x-2">
-            <ShieldCheck className="w-6 h-6 text-[#FF4D00]" />
+            <ShieldCheck className="w-6 h-6 text-[#DC2626]" />
             <span>TEAM & STAFF ACCESS MANAGEMENT</span>
           </h1>
           <p className="text-xs text-[#666666] mt-1">
@@ -176,7 +176,7 @@ export default function AdminTeamPage() {
               Active Administrators
             </span>
             <div className="p-2 rounded-lg bg-black text-white">
-              <ShieldCheck className="w-4 h-4 text-[#FF4D00]" />
+              <ShieldCheck className="w-4 h-4 text-[#DC2626]" />
             </div>
           </div>
           <div className="mt-3 flex items-baseline space-x-2">
@@ -218,13 +218,13 @@ export default function AdminTeamPage() {
         </div>
 
         {/* Metric 4: Primary Super-Admin */}
-        <div className="bg-white border border-orange-200 bg-orange-50/30 rounded-xl p-5 shadow-xs relative overflow-hidden">
+        <div className="bg-white border border-red-200 bg-red-50/30 rounded-xl p-5 shadow-xs relative overflow-hidden">
           <div className="flex items-center justify-between">
-            <span className="text-[10px] uppercase tracking-wider text-[#FF4D00] font-bold flex items-center space-x-1">
-              <Lock className="w-3 h-3 text-[#FF4D00]" />
+            <span className="text-[10px] uppercase tracking-wider text-[#DC2626] font-bold flex items-center space-x-1">
+              <Lock className="w-3 h-3 text-[#DC2626]" />
               <span>Immutable Super-Admin</span>
             </span>
-            <span className="text-[9px] font-bold bg-[#FF4D00] text-white px-2 py-0.5 rounded">
+            <span className="text-[9px] font-bold bg-[#DC2626] text-white px-2 py-0.5 rounded">
               ROOT
             </span>
           </div>
@@ -286,7 +286,7 @@ export default function AdminTeamPage() {
           </div>
           <button
             type="submit"
-            className="px-5 py-2 bg-[#FF4D00] hover:bg-[#E04400] text-white text-xs font-bold uppercase tracking-wider rounded-lg transition-all shadow-xs flex items-center justify-center space-x-2"
+            className="px-5 py-2 bg-[#DC2626] hover:bg-[#B91C1C] text-white text-xs font-bold uppercase tracking-wider rounded-lg transition-all shadow-xs flex items-center justify-center space-x-2"
           >
             <UserCheck className="w-3.5 h-3.5" />
             <span>GRANT ADMIN CLEARANCE</span>
@@ -409,7 +409,7 @@ export default function AdminTeamPage() {
                               targetRole: 'ADMIN',
                             })
                           }
-                          className="px-3 py-1.5 rounded-lg bg-black hover:bg-[#FF4D00] text-white text-[10px] font-bold uppercase tracking-wider transition-colors inline-flex items-center space-x-1 shadow-xs"
+                          className="px-3 py-1.5 rounded-lg bg-black hover:bg-[#DC2626] text-white text-[10px] font-bold uppercase tracking-wider transition-colors inline-flex items-center space-x-1 shadow-xs"
                         >
                           <UserCheck className="w-3 h-3" />
                           <span>PROMOTE TO ADMIN</span>
@@ -444,7 +444,7 @@ export default function AdminTeamPage() {
             <div className="flex items-center justify-between pb-3 border-b border-[#EAEAEA]">
               <div className="flex items-center space-x-2 text-black font-bold uppercase text-xs">
                 {pendingAction.targetRole === 'ADMIN' ? (
-                  <ShieldCheck className="w-5 h-5 text-[#FF4D00]" />
+                  <ShieldCheck className="w-5 h-5 text-[#DC2626]" />
                 ) : (
                   <ShieldAlert className="w-5 h-5 text-red-600" />
                 )}
@@ -463,7 +463,7 @@ export default function AdminTeamPage() {
                 <>
                   <p className="text-black">
                     Are you sure you want to promote{' '}
-                    <strong className="text-[#FF4D00]">
+                    <strong className="text-[#DC2626]">
                       {pendingAction.user.name} ({pendingAction.user.email})
                     </strong>{' '}
                     to <span className="underline font-bold">Administrator</span>?
@@ -513,7 +513,7 @@ export default function AdminTeamPage() {
                 }
                 className={`px-5 py-2 rounded-lg text-white text-xs uppercase tracking-wider font-bold transition-all shadow-xs flex items-center space-x-1.5 ${
                   pendingAction.targetRole === 'ADMIN'
-                    ? 'bg-[#FF4D00] hover:bg-[#E04400]'
+                    ? 'bg-[#DC2626] hover:bg-[#B91C1C]'
                     : 'bg-red-600 hover:bg-red-700'
                 }`}
               >
