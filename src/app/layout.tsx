@@ -99,7 +99,7 @@ export default function RootLayout({
           dangerouslySetInnerHTML={{ __html: JSON.stringify(jsonLd) }}
         />
       </head>
-      <body className="min-h-screen bg-[#FFFFFF] text-black font-sans antialiased selection:bg-[#DC2626] selection:text-white">
+      <body className="min-h-screen overflow-x-hidden bg-[#FFFFFF] text-black font-sans antialiased selection:bg-[#DC2626] selection:text-white">
         <ErrorBoundary>
           {children}
         </ErrorBoundary>

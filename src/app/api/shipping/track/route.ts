@@ -2,7 +2,9 @@ import { NextRequest, NextResponse } from 'next/server';
 import {
   trackShipment,
   getShiprocketOrderById,
+  findShiprocketOrderByChannelOrderId,
   mapShiprocketStatus,
+  normalizeShiprocketOrderStatus,
 } from '../../../../lib/shiprocket';
 import { getOrderByIdFromNeon, saveOrderToNeon } from '../../../../lib/db/neon';
 
@@ -37,27 +39,53 @@ export async function GET(req: NextRequest) {
       if (!order) continue;
 
       let awbCode = order.awbCode || '';
-      let courierName = 'Shiprocket Partner';
-      let currentStatus = mapShiprocketStatus(order.status);
+      let courierName = order.courierName || 'Shiprocket Partner';
+      let resolvedShiprocketOrderId = order.shiprocketOrderId || '';
+      let resolvedStatusSource = order.status || 'CONFIRMED';
 
-      if (order.shiprocketOrderId) {
-        const srOrder = await getShiprocketOrderById(order.shiprocketOrderId);
+      if (resolvedShiprocketOrderId) {
+        const srOrder = await getShiprocketOrderById(resolvedShiprocketOrderId);
         if (srOrder.success) {
           if (srOrder.awbCode) awbCode = srOrder.awbCode;
           if (srOrder.courierName) courierName = srOrder.courierName;
           if (srOrder.status) {
             const srUpper = srOrder.status.toUpperCase();
             if (!srUpper.includes('NEW') && !srUpper.includes('PENDING')) {
-              currentStatus = mapShiprocketStatus(srOrder.status);
+              resolvedStatusSource = srOrder.status;
             }
           }
           if (srOrder.awbCode && srOrder.awbCode !== order.awbCode) {
             await saveOrderToNeon({
               id: order.id,
               awbCode: srOrder.awbCode,
+              courierName: srOrder.courierName || order.courierName,
+              shipmentId: srOrder.shipmentId ? String(srOrder.shipmentId) : order.shipmentId,
+              trackingSyncedAt: new Date().toISOString(),
               items: [],
             }).catch(() => {});
           }
+        }
+      } else {
+        // Auto-discover Shiprocket order if it was booked under channel_order_id
+        const found = await findShiprocketOrderByChannelOrderId(order.id);
+        if (found.success && found.shiprocketOrderId) {
+          resolvedShiprocketOrderId = found.shiprocketOrderId;
+          if (found.awbCode) awbCode = found.awbCode;
+          if (found.courierName) courierName = found.courierName;
+          if (found.status && !found.status.toUpperCase().includes('NEW')) {
+            resolvedStatusSource = found.status;
+          }
+          const normalized = found.status ? normalizeShiprocketOrderStatus(found.status) : null;
+          await saveOrderToNeon({
+            id: order.id,
+            shiprocketOrderId: found.shiprocketOrderId,
+            shipmentId: found.shipmentId ? String(found.shipmentId) : order.shipmentId,
+            awbCode: found.awbCode || order.awbCode,
+            courierName: found.courierName || order.courierName,
+            trackingSyncedAt: new Date().toISOString(),
+            status: normalized || order.status || 'CONFIRMED',
+            items: [],
+          }).catch(() => {});
         }
       }
 
@@ -71,10 +99,14 @@ export async function GET(req: NextRequest) {
 
       const addr = (order.shippingAddress || {}) as Record<string, string>;
       const destinationParts = [addr.city, addr.state, addr.pincode].filter(Boolean);
-      const statusUpper = (order.status || 'CONFIRMED').toUpperCase();
-      if (statusUpper.includes('DELIVERED')) currentStatus = 'DELIVERED';
+      const statusUpper = (resolvedStatusSource || 'CONFIRMED').toUpperCase();
+      let currentStatus = mapShiprocketStatus(resolvedStatusSource);
+      if (statusUpper.includes('CANCEL')) currentStatus = 'CANCELLED';
+      else if (statusUpper.includes('RTO')) currentStatus = 'RTO';
+      else if (statusUpper.includes('UNDELIVERED') || statusUpper.includes('NDR')) currentStatus = 'NDR';
+      else if (statusUpper.includes('DELIVERED')) currentStatus = 'DELIVERED';
       else if (statusUpper.includes('OUT')) currentStatus = 'OUT_FOR_DELIVERY';
-      else if (statusUpper.includes('TRANSIT') || statusUpper.includes('SHIPPED')) currentStatus = 'IN_TRANSIT';
+      else if (statusUpper.includes('TRANSIT') || statusUpper.includes('SHIPPED') || statusUpper.includes('PICKED')) currentStatus = 'IN_TRANSIT';
       else if (statusUpper.includes('MANIFEST') || statusUpper.includes('PACK') || (awbCode && !awbCode.startsWith('SR'))) {
         currentStatus = 'MANIFESTED';
       } else {
@@ -116,7 +148,7 @@ export async function GET(req: NextRequest) {
             location: 'GOATED NATION Fulfillment Center',
           },
         ],
-        isLive: Boolean(order.shiprocketOrderId && !String(order.shiprocketOrderId).match(/^\d{8}$/)),
+        isLive: Boolean(resolvedShiprocketOrderId && !String(resolvedShiprocketOrderId).match(/^\d{8}$/)),
         source: 'Shiprocket & Order Ledger',
       });
     }

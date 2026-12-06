@@ -36,8 +36,8 @@ const STAGES: Array<{
 
 function resolveStageIndex(tracking: TrackingResponse | null, orderStatus: string): number {
   const status = (tracking?.currentStatus || orderStatus || 'ORDER_PLACED').toUpperCase();
-  if (status.includes('DELIVERED')) return 4;
-  if (status.includes('OUT')) return 3;
+  if (status.includes('DELIVERED') && !status.includes('UNDELIVERED')) return 4;
+  if (status.includes('OUT') || status.includes('NDR') || status.includes('UNDELIVERED')) return 3;
   if (status.includes('TRANSIT') || status.includes('SHIPPED')) return 2;
   if (status.includes('MANIFEST') || status.includes('PACK')) return 1;
   return 0;
@@ -51,8 +51,10 @@ export const OrderSituationGraph: React.FC<OrderSituationGraphProps> = ({
   error,
   onRefresh,
 }) => {
-  const upperOrderStatus = (orderStatus || '').toUpperCase();
+  const upperOrderStatus = (tracking?.currentStatus || orderStatus || '').toUpperCase();
   const isCancelledOrRto = upperOrderStatus.includes('CANCEL') || upperOrderStatus.includes('RTO');
+  const isNdr = upperOrderStatus.includes('NDR') || upperOrderStatus.includes('UNDELIVERED');
+  const isReturn = upperOrderStatus.includes('RETURN');
   const activeIdx = resolveStageIndex(tracking, orderStatus);
   const activeStage = STAGES[activeIdx];
   const progressPercent = isCancelledOrRto ? 0 : activeStage.percent;
@@ -81,6 +83,10 @@ export const OrderSituationGraph: React.FC<OrderSituationGraphProps> = ({
           <h4 className="text-sm sm:text-base font-bold text-black uppercase mt-2">
             {isCancelledOrRto
               ? `SHIPMENT ${upperOrderStatus}`
+              : isReturn
+              ? 'RETURN / EXCHANGE IN PROGRESS'
+              : isNdr
+              ? 'DELIVERY ATTEMPT FAILED (NDR — ACTION NEEDED)'
               : `${activeStage.label} (${progressPercent}% Complete)`}
           </h4>
         </div>

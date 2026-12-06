@@ -352,6 +352,31 @@ export default function AdminShippingPage() {
     }
   };
 
+  const handleSyncAllUnbooked = async () => {
+    setBusyActionKey('sync-all');
+    setBanner(null);
+    try {
+      const res = await fetch('/api/admin/orders/sync-all', {
+        method: 'POST',
+        headers: authHeaders(),
+      });
+      const data = await res.json();
+      if (res.ok && data.success) {
+        const msg = `Synced ${data.synced} existing + booked ${data.booked} new Shiprocket order(s)${
+          data.failed ? ` (${data.failed} failed: ${data.errors?.[0]?.error || 'check order errors'})` : ''
+        }.`;
+        setBanner({ type: data.failed > 0 && data.booked === 0 && data.synced === 0 ? 'error' : 'success', msg });
+        await fetchOrders();
+      } else {
+        setBanner({ type: 'error', msg: data.error || 'Failed to sync unbooked orders.' });
+      }
+    } catch {
+      setBanner({ type: 'error', msg: 'Network error while syncing unbooked orders.' });
+    } finally {
+      setBusyActionKey(null);
+    }
+  };
+
   const openCourierModal = async (order: AdminShippingOrder) => {
     setCourierOrder(order);
     setCourierOptions([]);
@@ -654,7 +679,7 @@ export default function AdminShippingPage() {
             Book shipments, choose couriers &amp; generate AWBs, print shipping labels &amp; manifests, schedule pickups, and resolve NDRs across all orders.
           </p>
         </div>
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2">
           <Link
             href="/admin/orders"
             className="inline-flex items-center gap-1.5 px-3.5 py-2.5 rounded-lg bg-white border border-[#D5D5D5] hover:border-black text-black text-xs font-bold transition-all"
@@ -662,6 +687,14 @@ export default function AdminShippingPage() {
             <span>Live Orders</span>
             <ArrowUpRight className="w-3.5 h-3.5" />
           </Link>
+          <button
+            onClick={() => void handleSyncAllUnbooked()}
+            disabled={busyActionKey === 'sync-all' || loadingOrders}
+            className="flex items-center space-x-2 px-3.5 py-2.5 rounded-lg bg-[#DC2626] hover:bg-[#B91C1C] text-white text-xs font-bold transition-all disabled:opacity-50 shadow-sm cursor-pointer"
+          >
+            <Send className={`w-3.5 h-3.5 ${busyActionKey === 'sync-all' ? 'animate-pulse' : ''}`} />
+            <span>{busyActionKey === 'sync-all' ? 'Syncing...' : 'Sync Unbooked'}</span>
+          </button>
           <button
             onClick={() => {
               void testConnection();

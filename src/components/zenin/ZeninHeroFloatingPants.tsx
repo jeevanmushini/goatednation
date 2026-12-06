@@ -84,21 +84,21 @@ const FALLBACK_HERO_BOTTOMS: BottomHeroItem[] = INITIAL_HERO_BOTTOMS.map((b, idx
 
 // Base position parameters based on relative offset from active center item (-3 to +3)
 const DESKTOP_POSITIONS: Record<number, { x: number; y: number; scale: number; rotate: number; zIndex: number; opacity: number }> = {
-  [-3]: { x: -42, y: 25, scale: 0.82, rotate: -12, zIndex: 10, opacity: 0.55 },
-  [-2]: { x: -28, y: 12, scale: 0.88, rotate: -8, zIndex: 15, opacity: 0.8 },
-  [-1]: { x: -15, y: 4, scale: 0.94, rotate: -4, zIndex: 22, opacity: 0.95 },
+  [-3]: { x: -44, y: 26, scale: 0.78, rotate: -12, zIndex: 10, opacity: 0.5 },
+  [-2]: { x: -30, y: 14, scale: 0.85, rotate: -8, zIndex: 15, opacity: 0.78 },
+  [-1]: { x: -16, y: 5, scale: 0.92, rotate: -4, zIndex: 22, opacity: 0.94 },
   [0]: { x: 0, y: 0, scale: 1.08, rotate: 0, zIndex: 30, opacity: 1.0 },
-  [1]: { x: 15, y: 4, scale: 0.94, rotate: 4, zIndex: 22, opacity: 0.95 },
-  [2]: { x: 28, y: 12, scale: 0.88, rotate: 8, zIndex: 15, opacity: 0.8 },
-  [3]: { x: 42, y: 25, scale: 0.82, rotate: 12, zIndex: 10, opacity: 0.55 },
+  [1]: { x: 16, y: 5, scale: 0.92, rotate: 4, zIndex: 22, opacity: 0.94 },
+  [2]: { x: 30, y: 14, scale: 0.85, rotate: 8, zIndex: 15, opacity: 0.78 },
+  [3]: { x: 44, y: 26, scale: 0.78, rotate: 12, zIndex: 10, opacity: 0.5 },
 };
 
 const MOBILE_POSITIONS: Record<number, { x: number; y: number; scale: number; rotate: number; zIndex: number; opacity: number }> = {
-  [-2]: { x: -84, y: 22, scale: 0.58, rotate: -12, zIndex: 10, opacity: 0.25 },
-  [-1]: { x: -56, y: 14, scale: 0.82, rotate: -6, zIndex: 20, opacity: 0.75 },
+  [-2]: { x: -86, y: 24, scale: 0.56, rotate: -12, zIndex: 10, opacity: 0.25 },
+  [-1]: { x: -58, y: 14, scale: 0.8, rotate: -6, zIndex: 20, opacity: 0.72 },
   [0]: { x: 0, y: 0, scale: 1.12, rotate: 0, zIndex: 30, opacity: 1.0 },
-  [1]: { x: 56, y: 14, scale: 0.82, rotate: 6, zIndex: 20, opacity: 0.75 },
-  [2]: { x: 84, y: 22, scale: 0.58, rotate: 12, zIndex: 10, opacity: 0.25 },
+  [1]: { x: 58, y: 14, scale: 0.8, rotate: 6, zIndex: 20, opacity: 0.72 },
+  [2]: { x: 86, y: 24, scale: 0.56, rotate: 12, zIndex: 10, opacity: 0.25 },
 };
 
 export const ZeninHeroFloatingPants: React.FC<ZeninHeroFloatingPantsProps> = ({
@@ -357,7 +357,7 @@ export const ZeninHeroFloatingPants: React.FC<ZeninHeroFloatingPantsProps> = ({
       onPointerCancel={handlePointerCancel}
       onWheel={handleWheel}
       style={{ touchAction: 'pan-y' }}
-      className={`relative w-full bg-[#FFFFFF] overflow-hidden select-none border-b border-[#EAEAEA] min-h-[520px] sm:min-h-[620px] lg:min-h-[700px] flex flex-col justify-between py-6 transition-colors ${
+      className={`relative w-full bg-[#FFFFFF] overflow-hidden select-none border-b border-[#EAEAEA] min-h-[560px] sm:min-h-[680px] md:min-h-[740px] lg:min-h-[820px] xl:min-h-[860px] flex flex-col justify-between py-6 transition-colors ${
         isDragging ? 'cursor-grabbing' : 'cursor-grab'
       }`}
     >
@@ -385,7 +385,7 @@ export const ZeninHeroFloatingPants: React.FC<ZeninHeroFloatingPantsProps> = ({
       </div>
 
       {/* 2. Panoramic Arc of Sliding Floating Stage */}
-      <div className="relative z-20 w-full max-w-7xl mx-auto h-[400px] xs:h-[420px] sm:h-[460px] lg:h-[520px] flex items-center justify-center">
+      <div className="relative z-20 w-full max-w-7xl mx-auto h-[440px] sm:h-[520px] md:h-[560px] lg:h-[620px] xl:h-[660px] flex items-center justify-center">
         {/* Left & Right Slide Arrow Buttons */}
         <button
           type="button"
@@ -468,7 +468,7 @@ export const ZeninHeroFloatingPants: React.FC<ZeninHeroFloatingPantsProps> = ({
                 >
                   {/* Subtle float drifting animation (GPU transform, no conflict with hover) */}
                   <motion.div
-                    className="relative w-[210px] xs:w-[230px] sm:w-[240px] md:w-[260px] lg:w-[280px] h-[340px] xs:h-[370px] sm:h-[400px] md:h-[440px] lg:h-[480px]"
+                    className="relative w-[260px] sm:w-[320px] md:w-[370px] lg:w-[420px] xl:w-[460px] h-[380px] sm:h-[460px] md:h-[520px] lg:h-[580px] xl:h-[620px]"
                     animate={{
                       y: [0, -8, 0],
                       rotate: [0, 0.4, 0],
@@ -487,7 +487,7 @@ export const ZeninHeroFloatingPants: React.FC<ZeninHeroFloatingPantsProps> = ({
                           src={item.image}
                           alt={item.name}
                           fill
-                          sizes="(max-width: 640px) 250px, (max-width: 1024px) 260px, 280px"
+                          sizes="(max-width: 640px) 260px, (max-width: 768px) 320px, (max-width: 1024px) 370px, (max-width: 1280px) 420px, 460px"
                           className="object-contain pointer-events-none transition-all duration-300 [filter:drop-shadow(0_6px_8px_rgba(0,0,0,0.18))_drop-shadow(0_18px_24px_rgba(0,0,0,0.16))_drop-shadow(0_32px_42px_rgba(0,0,0,0.10))] group-hover:[filter:drop-shadow(0_10px_12px_rgba(0,0,0,0.22))_drop-shadow(0_26px_34px_rgba(0,0,0,0.18))_drop-shadow(0_45px_55px_rgba(0,0,0,0.12))]"
                           priority={isCenter}
                           draggable={false}

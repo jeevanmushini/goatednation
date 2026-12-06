@@ -6,6 +6,8 @@ import {
   checkPincodeServiceability,
   assignAWB,
   getShiprocketOrderById,
+  findShiprocketOrderByChannelOrderId,
+  normalizeShiprocketOrderStatus,
   isCodOrder,
 } from '@/lib/shiprocket';
 
@@ -99,7 +101,51 @@ export async function POST(
       );
     }
 
+    // Check Shiprocket by channel_order_id before creating a duplicate order
+    const existingByChannel = await findShiprocketOrderByChannelOrderId(order.id);
+    if (existingByChannel.success && existingByChannel.shiprocketOrderId) {
+      const normalized = existingByChannel.status
+        ? normalizeShiprocketOrderStatus(existingByChannel.status)
+        : null;
+      await saveOrderToNeon({
+        id: order.id,
+        shiprocketOrderId: existingByChannel.shiprocketOrderId,
+        shipmentId: existingByChannel.shipmentId
+          ? String(existingByChannel.shipmentId)
+          : order.shipmentId,
+        awbCode: existingByChannel.awbCode || order.awbCode,
+        courierName: existingByChannel.courierName || order.courierName,
+        trackingSyncedAt: new Date().toISOString(),
+        lastShippingError: '',
+        status: normalized || (order.status === 'PENDING' ? 'CONFIRMED' : order.status || 'CONFIRMED'),
+        items: [],
+      });
+      return NextResponse.json({
+        success: true,
+        shiprocketOrderId: existingByChannel.shiprocketOrderId,
+        shipmentId: existingByChannel.shipmentId,
+        courierName: existingByChannel.courierName,
+        awbCode: existingByChannel.awbCode,
+        status: normalized || order.status,
+      });
+    }
+
     const shippingFee = Number(order.shippingCharge || 0);
+    const mappedItems = items.map((i) => ({
+      name: String(i.name || i.title || 'Syndicate Garment'),
+      sku: String(i.sku || i.productId || 'GN-SKU'),
+      units: Math.max(1, Number(i.units || i.quantity || 1)),
+      sellingPrice: Math.max(1, Number(i.sellingPrice || i.price || 1)),
+    }));
+    const itemsSubtotal = Math.max(
+      1,
+      mappedItems.reduce((s, it) => s + it.sellingPrice * it.units, 0)
+    );
+    const effectiveDiscount = Math.max(
+      Number(order.discountAmount || 0),
+      Math.max(0, itemsSubtotal + shippingFee - Number(order.totalAmount || 0))
+    );
+
     const shiprocketOrder = await createShiprocketOrder({
       orderId: order.id,
       orderDate: order.createdAt || new Date().toISOString(),
@@ -111,16 +157,11 @@ export async function POST(
       state: addr.state || '',
       pincode: addr.pincode || '',
       paymentMethod: orderIsCod ? 'COD' : 'Prepaid',
-      subtotal: Math.max(1, Number(order.totalAmount || 0) + Number(order.discountAmount || 0) - shippingFee),
+      subtotal: itemsSubtotal,
       shippingCharge: shippingFee,
-      discount: Number(order.discountAmount || 0),
+      discount: effectiveDiscount,
       couponCode: order.couponCode,
-      items: items.map((i) => ({
-        name: String(i.name || i.title || 'Syndicate Garment'),
-        sku: String(i.sku || i.productId || 'GN-SKU'),
-        units: Number(i.units || i.quantity || 1),
-        sellingPrice: Number(i.sellingPrice || i.price || 0),
-      })),
+      items: mappedItems,
     });
 
     if (!shiprocketOrder.success) {

@@ -308,6 +308,52 @@ async function shiprocketFetch(
 
 // ─── Test Connection ──────────────────────────────────────────────────────────
 
+let cachedPickupLocation: { location: string; pincode: string; fetchedAt: number } | null = null;
+
+export async function getActivePickupLocation(): Promise<{ location: string; pincode: string }> {
+  const envLocation = process.env.SHIPROCKET_PICKUP_LOCATION?.trim();
+  const envPincode = getPickupPincode();
+  if (envLocation) {
+    return { location: envLocation, pincode: envPincode };
+  }
+
+  if (cachedPickupLocation && Date.now() - cachedPickupLocation.fetchedAt < 60 * 60 * 1000) {
+    return { location: cachedPickupLocation.location, pincode: cachedPickupLocation.pincode };
+  }
+
+  try {
+    const token = await getShiprocketToken();
+    if (token) {
+      const res = await shiprocketFetch(`${BASE}/settings/company/pickup`);
+      if (res.ok) {
+        const data = await res.json().catch(() => ({}));
+        const addresses = (data?.data?.shipping_address || []) as Array<{
+          pickup_location?: string;
+          pin_code?: string;
+          status?: number;
+          is_primary?: number;
+        }>;
+        const picked =
+          addresses.find((a) => a.is_primary === 1 && a.pickup_location) ||
+          addresses.find((a) => a.status === 2 && a.pickup_location) ||
+          addresses.find((a) => a.pickup_location);
+        if (picked?.pickup_location) {
+          cachedPickupLocation = {
+            location: picked.pickup_location,
+            pincode: picked.pin_code || envPincode,
+            fetchedAt: Date.now(),
+          };
+          return { location: cachedPickupLocation.location, pincode: cachedPickupLocation.pincode };
+        }
+      }
+    }
+  } catch {
+    // Fall back to Primary
+  }
+
+  return { location: 'Primary', pincode: envPincode };
+}
+
 /**
  * Tests the Shiprocket API connection and returns account info.
  */
@@ -321,12 +367,8 @@ export async function testShiprocketConnection(): Promise<ConnectionTestResponse
       };
     }
 
-    // Ping courier serviceability to verify live token access
-    const pickupPincode =
-      process.env.PRIVATE_SHIPROCKET_PICKUP_PINCODE ||
-      process.env.NEXT_PUBLIC_SHIPROCKET_PICKUP_PINCODE ||
-      process.env.SHIPROCKET_PICKUP_PINCODE ||
-      '560054';
+    const pickup = await getActivePickupLocation();
+    const pickupPincode = pickup.pincode || getPickupPincode();
     try {
       const res = await shiprocketFetch(
         `${BASE}/courier/serviceability/?pickup_postcode=${pickupPincode}&delivery_postcode=110001&weight=0.5&cod=1`
@@ -335,7 +377,7 @@ export async function testShiprocketConnection(): Promise<ConnectionTestResponse
         return {
           connected: true,
           email: process.env.SHIPROCKET_EMAIL || 'jeevanmushini43@gmail.com',
-          companyName: 'GOATED NATION (Shiprocket Live)',
+          companyName: `GOATED NATION (${pickup.location} • ${pickupPincode})`,
           plan: 'Shiprocket Enterprise / B2C API',
         };
       }
@@ -511,11 +553,26 @@ export async function createShiprocketOrder(
   if (token) {
     try {
       const specs = computePackageSpecs(payload.items, payload.weight, payload.dimensions);
+      const pickup = await getActivePickupLocation();
       const orderDate = new Date().toISOString().replace('T', ' ').substring(0, 19);
+      const normalizedItems = payload.items.map((i) => ({
+        name: i.name || 'Syndicate Garment',
+        sku: i.sku || 'GN-SKU',
+        units: Math.max(1, Math.floor(Number(i.units || 1))),
+        selling_price: Math.max(1, Number(i.sellingPrice || 1)),
+      }));
+      const itemsSum = normalizedItems.reduce((s, it) => s + it.selling_price * it.units, 0);
+      const shippingCharges = Math.max(0, Number(payload.shippingCharge || 0));
+      const subTotal = Math.max(itemsSum, Math.max(1, Number(payload.subtotal || 0)));
+      const totalDiscount = Math.min(
+        Math.max(0, subTotal + shippingCharges - 1),
+        Math.max(0, Number(payload.discount || 0))
+      );
+
       const shiprocketPayload = {
         order_id: payload.orderId,
         order_date: orderDate,
-        pickup_location: process.env.SHIPROCKET_PICKUP_LOCATION || 'Primary',
+        pickup_location: pickup.location,
         billing_customer_name: payload.customerName,
         billing_last_name: '',
         billing_address: payload.address,
@@ -526,16 +583,11 @@ export async function createShiprocketOrder(
         billing_email: payload.email,
         billing_phone: sanitizedPhone,
         shipping_is_billing: true,
-        order_items: payload.items.map((i) => ({
-          name: i.name,
-          sku: i.sku,
-          units: i.units,
-          selling_price: i.sellingPrice,
-        })),
+        order_items: normalizedItems,
         payment_method: payload.paymentMethod,
-        shipping_charges: payload.shippingCharge || 0,
-        total_discount: payload.discount || 0,
-        sub_total: payload.subtotal,
+        shipping_charges: shippingCharges,
+        total_discount: totalDiscount,
+        sub_total: subTotal,
         length: specs.length,
         breadth: specs.breadth,
         height: specs.height,
@@ -714,6 +766,55 @@ export async function getShiprocketOrderById(
       courierName: shipment?.courier || undefined,
       status: orderData?.status || undefined,
       shipmentId: shipment?.id ? Number(shipment.id) : undefined,
+    };
+  } catch {
+    return { success: false };
+  }
+}
+
+/**
+ * Searches Shiprocket orders by our store/channel order ID (e.g. AS-... or order_...)
+ * to recover Shiprocket metadata when the local DB record is missing shiprocketOrderId.
+ */
+export async function findShiprocketOrderByChannelOrderId(
+  channelOrderId: string
+): Promise<{
+  success: boolean;
+  shiprocketOrderId?: string;
+  shipmentId?: number;
+  awbCode?: string;
+  courierName?: string;
+  status?: string;
+}> {
+  const token = await getShiprocketToken();
+  if (!token || !channelOrderId) return { success: false };
+
+  try {
+    const res = await shiprocketFetch(
+      `${BASE}/orders?search=${encodeURIComponent(channelOrderId)}&per_page=10`
+    );
+    if (!res.ok) return { success: false };
+    const json = await res.json().catch(() => ({}));
+    const list = (json?.data || []) as Array<{
+      id?: number | string;
+      channel_order_id?: string;
+      status?: string;
+      shipments?: Array<{ id?: number | string; awb?: string; courier?: string }> | { id?: number | string; awb?: string; courier?: string };
+    }>;
+    const clean = channelOrderId.trim().toLowerCase();
+    const matched = list.find(
+      (o) => String(o.channel_order_id || '').trim().toLowerCase() === clean
+    );
+    if (!matched?.id) return { success: false };
+
+    const shipment = Array.isArray(matched.shipments) ? matched.shipments[0] : matched.shipments;
+    return {
+      success: true,
+      shiprocketOrderId: String(matched.id),
+      shipmentId: shipment?.id ? Number(shipment.id) : undefined,
+      awbCode: shipment?.awb || undefined,
+      courierName: shipment?.courier || undefined,
+      status: matched.status || undefined,
     };
   } catch {
     return { success: false };

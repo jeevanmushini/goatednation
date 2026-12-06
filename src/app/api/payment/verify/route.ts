@@ -115,6 +115,20 @@ export async function POST(req: NextRequest) {
         try {
           const itemsList = (order.items || []) as Array<Record<string, unknown>>;
           const shippingFee = Number(order.shippingCharge || 0);
+          const mappedItems = itemsList.map((i) => ({
+            name: String(i.name || i.title || 'Syndicate Garment'),
+            sku: String(i.sku || i.productId || 'GN-SKU'),
+            units: Math.max(1, Number(i.units || i.quantity || 1)),
+            sellingPrice: Math.max(1, Number(i.sellingPrice || i.price || 1)),
+          }));
+          const itemsSubtotal = Math.max(
+            1,
+            mappedItems.reduce((s, it) => s + it.sellingPrice * it.units, 0)
+          );
+          const effectiveDiscount = Math.max(
+            Number(order.discountAmount || 0),
+            Math.max(0, itemsSubtotal + shippingFee - Number(order.totalAmount || 0))
+          );
           const sr = await createShiprocketOrder({
             orderId: order.id,
             orderDate: order.createdAt || new Date().toISOString(),
@@ -126,16 +140,11 @@ export async function POST(req: NextRequest) {
             state: addr.state || '',
             pincode: addr.pincode,
             paymentMethod: 'Prepaid',
-            subtotal: Math.max(1, Number(order.totalAmount || 0) + Number(order.discountAmount || 0) - shippingFee),
+            subtotal: itemsSubtotal,
             shippingCharge: shippingFee,
-            discount: Number(order.discountAmount || 0),
+            discount: effectiveDiscount,
             couponCode: order.couponCode,
-            items: itemsList.map((i) => ({
-              name: String(i.name || i.title || 'Syndicate Garment'),
-              sku: String(i.sku || i.productId || 'GN-SKU'),
-              units: Number(i.units || i.quantity || 1),
-              sellingPrice: Number(i.sellingPrice || i.price || 0),
-            })),
+            items: mappedItems,
           });
 
           if (sr.success) {
@@ -160,9 +169,25 @@ export async function POST(req: NextRequest) {
               eventType: 'SHIPMENT_BOOKED',
               details: sr,
             });
+          } else {
+            await saveOrderToNeon({
+              id: order.id,
+              lastShippingError: sr.error || 'Shiprocket booking rejected during payment verification.',
+              trackingSyncedAt: new Date().toISOString(),
+              status: order.status,
+              items: [],
+            }).catch(() => {});
           }
         } catch (srErr) {
+          const msg = srErr instanceof Error ? srErr.message : 'Shiprocket booking error';
           console.warn('[Payment Verify] Server-side Shiprocket fallback notice:', srErr);
+          await saveOrderToNeon({
+            id: order.id,
+            lastShippingError: msg,
+            trackingSyncedAt: new Date().toISOString(),
+            status: order.status,
+            items: [],
+          }).catch(() => {});
         }
       }
 
