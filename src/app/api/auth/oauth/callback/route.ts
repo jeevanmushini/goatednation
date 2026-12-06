@@ -12,15 +12,28 @@ const OAUTH_STATE_SECRET =
     ? ''
     : 'goated-nation-tokyo-jwt-super-secret-key-2026-secure');
 
+function resolveRequestOrigin(req: NextRequest): string {
+  const fwdHost = req.headers.get('x-forwarded-host') || req.headers.get('host');
+  const fwdProto =
+    req.headers.get('x-forwarded-proto') ||
+    (fwdHost?.includes('localhost') || fwdHost?.startsWith('127.0.0.1') ? 'http' : 'https');
+  if (fwdHost) {
+    return `${fwdProto}://${fwdHost}`.replace(/\/+$/, '');
+  }
+  return (
+    req.nextUrl.origin ||
+    process.env.SITE_URL ||
+    process.env.NEXT_PUBLIC_SITE_URL ||
+    'http://localhost:3000'
+  ).replace(/\/+$/, '');
+}
+
 export async function GET(req: NextRequest) {
   const searchParams = req.nextUrl.searchParams;
   const code = searchParams.get('code');
   const state = searchParams.get('state');
   const errorParam = searchParams.get('error');
-  const siteUrl =
-    process.env.SITE_URL ||
-    process.env.NEXT_PUBLIC_SITE_URL ||
-    'http://localhost:3000';
+  const siteUrl = resolveRequestOrigin(req);
 
   if (errorParam) {
     console.error('[OAuth Callback] Provider returned error:', errorParam);
@@ -36,6 +49,7 @@ export async function GET(req: NextRequest) {
   // 1. Verify HMAC-signed state + httpOnly nonce cookie (SEC-06)
   const expectedNonce = req.cookies.get('oauth_nonce')?.value;
   let redirectTo = '/';
+  let signedRedirectUri: string | undefined;
   const role: UserRole = 'CUSTOMER';
 
   try {
@@ -62,6 +76,9 @@ export async function GET(req: NextRequest) {
         redirectTo = parsed.redirect;
       }
     }
+    if (parsed.redirectUri && typeof parsed.redirectUri === 'string') {
+      signedRedirectUri = parsed.redirectUri;
+    }
   } catch {
     return NextResponse.redirect(`${siteUrl}/login?error=InvalidOAuthState`);
   }
@@ -74,7 +91,7 @@ export async function GET(req: NextRequest) {
 
     const customCallback =
       process.env.GOOGLE_CALLBACK_URL?.trim() || process.env.GOOGLE_REDIRECT_URI?.trim();
-    const redirectUri = customCallback || `${siteUrl}/api/auth/oauth/callback`;
+    const redirectUri = signedRedirectUri || customCallback || `${siteUrl}/api/auth/oauth/callback`;
 
     const tokenRes = await fetch('https://oauth2.googleapis.com/token', {
       method: 'POST',

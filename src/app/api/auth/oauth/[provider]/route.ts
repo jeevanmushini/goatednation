@@ -9,6 +9,22 @@ const OAUTH_STATE_SECRET =
     ? ''
     : 'goated-nation-tokyo-jwt-super-secret-key-2026-secure');
 
+function resolveRequestOrigin(req: NextRequest): string {
+  const fwdHost = req.headers.get('x-forwarded-host') || req.headers.get('host');
+  const fwdProto =
+    req.headers.get('x-forwarded-proto') ||
+    (fwdHost?.includes('localhost') || fwdHost?.startsWith('127.0.0.1') ? 'http' : 'https');
+  if (fwdHost) {
+    return `${fwdProto}://${fwdHost}`.replace(/\/+$/, '');
+  }
+  return (
+    req.nextUrl.origin ||
+    process.env.SITE_URL ||
+    process.env.NEXT_PUBLIC_SITE_URL ||
+    'http://localhost:3000'
+  ).replace(/\/+$/, '');
+}
+
 export async function GET(
   req: NextRequest,
   context: { params: Promise<{ provider: string }> }
@@ -17,10 +33,7 @@ export async function GET(
   const searchParams = req.nextUrl.searchParams;
   const redirectTo = searchParams.get('redirect') || '/';
   const targetRole: UserRole = 'CUSTOMER';
-  const siteUrl =
-    process.env.SITE_URL ||
-    process.env.NEXT_PUBLIC_SITE_URL ||
-    'http://localhost:3000';
+  const siteUrl = resolveRequestOrigin(req);
 
   if (provider !== 'google') {
     return NextResponse.redirect(`${siteUrl}/login?error=UnsupportedProvider`);
@@ -45,7 +58,13 @@ export async function GET(
   const nonce = crypto.randomBytes(16).toString('hex');
 
   const payload = Buffer.from(
-    JSON.stringify({ provider: 'google', role: targetRole, redirect: safeRedirect, nonce })
+    JSON.stringify({
+      provider: 'google',
+      role: targetRole,
+      redirect: safeRedirect,
+      nonce,
+      redirectUri,
+    })
   ).toString('base64url');
   const sig = crypto.createHmac('sha256', OAUTH_STATE_SECRET).update(payload).digest('base64url');
   const state = `${payload}.${sig}`;
