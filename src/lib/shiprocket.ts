@@ -332,9 +332,10 @@ export async function getActivePickupLocation(): Promise<{ location: string; pin
           pin_code?: string;
           status?: number;
           is_primary?: number;
+          is_primary_location?: number;
         }>;
         const picked =
-          addresses.find((a) => a.is_primary === 1 && a.pickup_location) ||
+          addresses.find((a) => (a.is_primary_location === 1 || a.is_primary === 1) && a.pickup_location) ||
           addresses.find((a) => a.status === 2 && a.pickup_location) ||
           addresses.find((a) => a.pickup_location);
         if (picked?.pickup_location) {
@@ -1087,16 +1088,16 @@ export async function createShiprocketReturnOrder(
         pickup_email: 'support@goatednation.com',
         pickup_phone: String(payload.phone || '').replace(/\D/g, '').slice(-10) || '9988776655',
         pickup_isd_code: '91',
-        shipping_customer_name: 'GOATED NATION RETURNS',
-        shipping_last_name: 'HUB',
-        shipping_address: 'GOATED NATION Logistics Hub, Peenya Industrial Area',
-        shipping_address_2: 'Phase 1, Outer Ring Road',
-        shipping_city: 'Bengaluru',
+        shipping_customer_name: 'Rishi Varma',
+        shipping_last_name: '',
+        shipping_address: 'House No 110, Mathikere MSR Nagar',
+        shipping_address_2: 'Opposite to Fortune Ladies PG',
+        shipping_city: 'Bangalore',
         shipping_state: 'Karnataka',
         shipping_country: 'India',
-        shipping_pincode: '560054',
-        shipping_email: 'logistics@goatednation.com',
-        shipping_phone: '9988776655',
+        shipping_pincode: getPickupPincode(),
+        shipping_email: 'rishivarmadatla@gmail.com',
+        shipping_phone: '8106708308',
         order_items: payload.items.map((i) => ({
           name: i.name,
           sku: i.sku || 'GN-EXCHANGE',
