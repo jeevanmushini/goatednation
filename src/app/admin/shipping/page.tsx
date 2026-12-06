@@ -29,6 +29,7 @@ import {
 } from 'lucide-react';
 import { useAuthStore } from '../../../stores/authStore';
 import { TrackingResponse } from '../../../types/shipping';
+import { OrderSituationGraph } from '../../../components/orders/OrderSituationGraph';
 
 // ─── Types ────────────────────────────────────────────────────────────────────
 
@@ -129,7 +130,7 @@ type PipelineFilter =
 
 function classifyPipelineStage(order: AdminShippingOrder): Exclude<PipelineFilter, 'ALL'> {
   const st = (order.status || 'PENDING').toUpperCase();
-  if (['CANCELLED', 'REFUNDED'].includes(st)) return 'CANCELLED';
+  if (['CANCELLED', 'REFUNDED', 'PAYMENT_FAILED'].includes(st)) return 'CANCELLED';
   if (st === 'DELIVERED') return 'DELIVERED';
   if (['NDR', 'RTO', 'RETURN_REQUESTED'].includes(st)) return 'NDR_RTO';
   if (['IN_TRANSIT', 'OUT_FOR_DELIVERY'].includes(st)) return 'IN_TRANSIT';
@@ -547,10 +548,14 @@ export default function AdminShippingPage() {
     try {
       const lookup = order.awbCode || order.id;
       const res = await fetch(
-        `/api/shipping/track?id=${encodeURIComponent(lookup)}&orderId=${encodeURIComponent(order.id)}`
+        `/api/shipping/track?id=${encodeURIComponent(lookup)}&orderId=${encodeURIComponent(order.id)}`,
+        { cache: 'no-store' }
       );
       const data = await res.json();
       setTrackingData(data);
+      if (data?.success && data.awbCode && data.awbCode !== 'Pending Assignment' && data.awbCode !== order.awbCode) {
+        void fetchOrders();
+      }
     } catch {
       setTrackingData(null);
     } finally {
@@ -1110,7 +1115,7 @@ export default function AdminShippingPage() {
                           {/* Actions */}
                           <td className="p-3.5 align-top text-right">
                             <div className="flex flex-wrap justify-end gap-1.5">
-                              {stage === 'NEEDS_SHIPMENT' && (
+                              {stage === 'NEEDS_SHIPMENT' && (isCod || order.status !== 'PENDING') && (
                                 <button
                                   onClick={() => handleSyncOrBook(order.id)}
                                   disabled={busyActionKey === `sync:${order.id}`}
@@ -1163,15 +1168,13 @@ export default function AdminShippingPage() {
                                 </>
                               )}
 
-                              {order.shiprocketOrderId && (
-                                <button
-                                  onClick={() => handleOpenTracking(order)}
-                                  className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded border border-[#D5D5D5] bg-white hover:border-black text-black text-[10px] font-bold uppercase tracking-wider cursor-pointer"
-                                >
-                                  <Truck className="w-3 h-3" />
-                                  <span>Track</span>
-                                </button>
-                              )}
+                              <button
+                                onClick={() => handleOpenTracking(order)}
+                                className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded border border-[#D5D5D5] bg-white hover:border-black text-black text-[10px] font-bold uppercase tracking-wider cursor-pointer"
+                              >
+                                <Truck className="w-3 h-3" />
+                                <span>Track</span>
+                              </button>
 
                               {order.shiprocketOrderId && (
                                 <button
@@ -1673,84 +1676,49 @@ export default function AdminShippingPage() {
       {/* ══════════════════════════════════════════════════════════════════════ */}
       {trackingOrder && (
         <div className="fixed inset-0 z-50 bg-black/55 backdrop-blur-xs flex items-center justify-center p-4">
-          <div className="bg-white border-2 border-black rounded-2xl max-w-xl w-full p-6 space-y-4 shadow-2xl max-h-[85vh] overflow-y-auto">
+          <div className="bg-white border-2 border-black rounded-2xl max-w-2xl w-full p-5 sm:p-6 space-y-4 shadow-2xl max-h-[88vh] overflow-y-auto">
             <div className="flex items-start justify-between border-b border-[#EAEAEA] pb-3">
               <div>
                 <p className="text-[10px] font-bold uppercase tracking-widest text-[#DC2626]">
-                  Live Shiprocket Tracking Timeline
+                  Live Shiprocket Tracking Progress
                 </p>
                 <h3 className="text-lg font-black text-black uppercase mt-0.5">
                   Order #{trackingOrder.id}
                 </h3>
               </div>
-              <button onClick={() => setTrackingOrder(null)} className="p-1 text-[#777777] hover:text-black">
+              <button onClick={() => setTrackingOrder(null)} className="p-1 text-[#777777] hover:text-black cursor-pointer">
                 <X className="w-5 h-5" />
               </button>
             </div>
 
-            {loadingTracking ? (
-              <div className="py-10 text-center text-xs text-[#888888]">LOADING LIVE COURIER SCANS...</div>
-            ) : trackingData && trackingData.success ? (
-              <div className="space-y-4">
-                <div className="grid grid-cols-2 gap-3 p-3.5 rounded-xl bg-[#FAFAFA] border border-[#EAEAEA] text-xs">
-                  <div>
-                    <div className="text-[10px] text-[#777777] uppercase">AWB Code</div>
-                    <div className="font-bold text-black">{trackingData.awbCode}</div>
-                  </div>
-                  <div>
-                    <div className="text-[10px] text-[#777777] uppercase">Courier</div>
-                    <div className="font-bold text-black">{trackingData.courierName}</div>
-                  </div>
-                  <div>
-                    <div className="text-[10px] text-[#777777] uppercase">Current Stage</div>
-                    <div className="font-bold text-[#DC2626]">{trackingData.currentStatus}</div>
-                  </div>
-                  <div>
-                    <div className="text-[10px] text-[#777777] uppercase">Est. Delivery</div>
-                    <div className="font-bold text-black">{trackingData.estimatedDelivery}</div>
-                  </div>
-                </div>
+            <OrderSituationGraph
+              orderId={trackingOrder.id}
+              orderStatus={trackingOrder.status}
+              tracking={trackingData && trackingData.success ? trackingData : null}
+              loading={loadingTracking}
+              error={trackingData && !trackingData.success ? (trackingData.error || 'Could not retrieve tracking events for this shipment.') : null}
+              onRefresh={() => void handleOpenTracking(trackingOrder)}
+            />
 
-                <div className="space-y-2.5">
-                  <div className="text-[10px] font-bold uppercase tracking-wider text-[#666666]">
-                    Courier Scan Activity ({trackingData.scans?.length || 0})
-                  </div>
-                  {trackingData.scans && trackingData.scans.length > 0 ? (
-                    trackingData.scans.map((scan, idx) => (
-                      <div key={idx} className="p-3 rounded-lg border border-[#EAEAEA] text-xs space-y-1">
-                        <div className="flex items-center justify-between">
-                          <span className="font-bold text-black">{scan.status}</span>
-                          <span className="text-[10px] text-[#777777]">{scan.date}</span>
-                        </div>
-                        <p className="text-[#444444] font-sans">{scan.activity}</p>
-                        {scan.location && <p className="text-[10px] text-[#888888]">{scan.location}</p>}
-                      </div>
-                    ))
-                  ) : (
-                    <p className="text-xs text-[#777777] font-sans">
-                      No courier hub scans recorded yet.
-                    </p>
-                  )}
-                </div>
-
-                {trackingOrder.awbCode && (
-                  <div className="pt-2 flex justify-end">
-                    <Link
-                      href={`/orders?track=${encodeURIComponent(trackingOrder.id)}`}
-                      target="_blank"
-                      className="inline-flex items-center gap-1.5 text-xs font-bold text-black hover:text-[#DC2626]"
-                    >
-                      <span>View Customer Order Card</span>
-                      <ExternalLink className="w-3.5 h-3.5" />
-                    </Link>
-                  </div>
-                )}
-              </div>
-            ) : (
-              <div className="p-4 rounded-xl bg-red-50 border border-red-200 text-xs text-red-700">
-                {trackingData?.error || 'Could not retrieve tracking events for this shipment.'}
-              </div>
-            )}
+            <div className="pt-2 flex flex-wrap items-center justify-between gap-2 border-t border-[#EAEAEA]">
+              <button
+                type="button"
+                onClick={() => void handleSyncOrBook(trackingOrder.id)}
+                disabled={busyActionKey === `sync:${trackingOrder.id}`}
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded border border-[#D5D5D5] hover:border-black text-xs font-bold text-black cursor-pointer disabled:opacity-50"
+              >
+                <RefreshCw className={`w-3.5 h-3.5 ${busyActionKey === `sync:${trackingOrder.id}` ? 'animate-spin' : ''}`} />
+                <span>Sync with Shiprocket</span>
+              </button>
+              <Link
+                href={`/orders?track=${encodeURIComponent(trackingOrder.id)}`}
+                target="_blank"
+                className="inline-flex items-center gap-1.5 text-xs font-bold text-black hover:text-[#DC2626]"
+              >
+                <span>View Customer Order Card</span>
+                <ExternalLink className="w-3.5 h-3.5" />
+              </Link>
+            </div>
           </div>
         </div>
       )}
