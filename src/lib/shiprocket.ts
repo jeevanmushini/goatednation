@@ -246,7 +246,7 @@ export async function getShiprocketToken(skipDbCache = false): Promise<string | 
       Promise.all([
         saveSettingToNeon(SHIPROCKET_TOKEN_SETTING_KEY, String(data.token)),
         saveSettingToNeon(SHIPROCKET_EXPIRY_SETTING_KEY, String(issuedExpiry)),
-      ]).catch(() => {});
+      ]).catch(() => { });
 
       return cachedToken;
     } catch (error) {
@@ -269,7 +269,7 @@ export async function invalidateToken(): Promise<void> {
   await Promise.all([
     saveSettingToNeon(SHIPROCKET_TOKEN_SETTING_KEY, ''),
     saveSettingToNeon(SHIPROCKET_EXPIRY_SETTING_KEY, '0'),
-  ]).catch(() => {});
+  ]).catch(() => { });
 }
 
 /**
@@ -308,53 +308,6 @@ async function shiprocketFetch(
 
 // ─── Test Connection ──────────────────────────────────────────────────────────
 
-let cachedPickupLocation: { location: string; pincode: string; fetchedAt: number } | null = null;
-
-export async function getActivePickupLocation(): Promise<{ location: string; pincode: string }> {
-  const envLocation = process.env.SHIPROCKET_PICKUP_LOCATION?.trim();
-  const envPincode = getPickupPincode();
-  if (envLocation) {
-    return { location: envLocation, pincode: envPincode };
-  }
-
-  if (cachedPickupLocation && Date.now() - cachedPickupLocation.fetchedAt < 60 * 60 * 1000) {
-    return { location: cachedPickupLocation.location, pincode: cachedPickupLocation.pincode };
-  }
-
-  try {
-    const token = await getShiprocketToken();
-    if (token) {
-      const res = await shiprocketFetch(`${BASE}/settings/company/pickup`);
-      if (res.ok) {
-        const data = await res.json().catch(() => ({}));
-        const addresses = (data?.data?.shipping_address || []) as Array<{
-          pickup_location?: string;
-          pin_code?: string;
-          status?: number;
-          is_primary?: number;
-          is_primary_location?: number;
-        }>;
-        const picked =
-          addresses.find((a) => (a.is_primary_location === 1 || a.is_primary === 1) && a.pickup_location) ||
-          addresses.find((a) => a.status === 2 && a.pickup_location) ||
-          addresses.find((a) => a.pickup_location);
-        if (picked?.pickup_location) {
-          cachedPickupLocation = {
-            location: picked.pickup_location,
-            pincode: picked.pin_code || envPincode,
-            fetchedAt: Date.now(),
-          };
-          return { location: cachedPickupLocation.location, pincode: cachedPickupLocation.pincode };
-        }
-      }
-    }
-  } catch {
-    // Fall back to Primary
-  }
-
-  return { location: 'Primary', pincode: envPincode };
-}
-
 /**
  * Tests the Shiprocket API connection and returns account info.
  */
@@ -368,8 +321,12 @@ export async function testShiprocketConnection(): Promise<ConnectionTestResponse
       };
     }
 
-    const pickup = await getActivePickupLocation();
-    const pickupPincode = pickup.pincode || getPickupPincode();
+    // Ping courier serviceability to verify live token access
+    const pickupPincode =
+      process.env.PRIVATE_SHIPROCKET_PICKUP_PINCODE ||
+      process.env.NEXT_PUBLIC_SHIPROCKET_PICKUP_PINCODE ||
+      process.env.SHIPROCKET_PICKUP_PINCODE ||
+      '560054';
     try {
       const res = await shiprocketFetch(
         `${BASE}/courier/serviceability/?pickup_postcode=${pickupPincode}&delivery_postcode=110001&weight=0.5&cod=1`
@@ -378,7 +335,7 @@ export async function testShiprocketConnection(): Promise<ConnectionTestResponse
         return {
           connected: true,
           email: process.env.SHIPROCKET_EMAIL || 'jeevanmushini43@gmail.com',
-          companyName: `GOATED NATION (${pickup.location} • ${pickupPincode})`,
+          companyName: 'GOATED NATION (Shiprocket Live)',
           plan: 'Shiprocket Enterprise / B2C API',
         };
       }
@@ -554,26 +511,11 @@ export async function createShiprocketOrder(
   if (token) {
     try {
       const specs = computePackageSpecs(payload.items, payload.weight, payload.dimensions);
-      const pickup = await getActivePickupLocation();
       const orderDate = new Date().toISOString().replace('T', ' ').substring(0, 19);
-      const normalizedItems = payload.items.map((i) => ({
-        name: i.name || 'Syndicate Garment',
-        sku: i.sku || 'GN-SKU',
-        units: Math.max(1, Math.floor(Number(i.units || 1))),
-        selling_price: Math.max(1, Number(i.sellingPrice || 1)),
-      }));
-      const itemsSum = normalizedItems.reduce((s, it) => s + it.selling_price * it.units, 0);
-      const shippingCharges = Math.max(0, Number(payload.shippingCharge || 0));
-      const subTotal = Math.max(itemsSum, Math.max(1, Number(payload.subtotal || 0)));
-      const totalDiscount = Math.min(
-        Math.max(0, subTotal + shippingCharges - 1),
-        Math.max(0, Number(payload.discount || 0))
-      );
-
       const shiprocketPayload = {
         order_id: payload.orderId,
         order_date: orderDate,
-        pickup_location: pickup.location,
+        pickup_location: process.env.SHIPROCKET_PICKUP_LOCATION || 'Primary',
         billing_customer_name: payload.customerName,
         billing_last_name: '',
         billing_address: payload.address,
@@ -584,11 +526,16 @@ export async function createShiprocketOrder(
         billing_email: payload.email,
         billing_phone: sanitizedPhone,
         shipping_is_billing: true,
-        order_items: normalizedItems,
+        order_items: payload.items.map((i) => ({
+          name: i.name,
+          sku: i.sku,
+          units: i.units,
+          selling_price: i.sellingPrice,
+        })),
         payment_method: payload.paymentMethod,
-        shipping_charges: shippingCharges,
-        total_discount: totalDiscount,
-        sub_total: subTotal,
+        shipping_charges: payload.shippingCharge || 0,
+        total_discount: payload.discount || 0,
+        sub_total: payload.subtotal,
         length: specs.length,
         breadth: specs.breadth,
         height: specs.height,
@@ -774,48 +721,44 @@ export async function getShiprocketOrderById(
 }
 
 /**
- * Searches Shiprocket orders by our store/channel order ID (e.g. AS-... or order_...)
- * to recover Shiprocket metadata when the local DB record is missing shiprocketOrderId.
+ * Search Shiprocket orders by channel_order_id (e.g. AS-123456) when shiprocketOrderId is missing or stale.
  */
 export async function findShiprocketOrderByChannelOrderId(
   channelOrderId: string
 ): Promise<{
   success: boolean;
   shiprocketOrderId?: string;
-  shipmentId?: number;
   awbCode?: string;
   courierName?: string;
   status?: string;
+  shipmentId?: number;
 }> {
   const token = await getShiprocketToken();
-  if (!token || !channelOrderId) return { success: false };
+  const target = (channelOrderId || '').trim();
+  if (!token || !target) return { success: false };
 
   try {
-    const res = await shiprocketFetch(
-      `${BASE}/orders?search=${encodeURIComponent(channelOrderId)}&per_page=10`
-    );
+    const res = await shiprocketFetch(`${BASE}/orders?search=${encodeURIComponent(target)}`);
     if (!res.ok) return { success: false };
-    const json = await res.json().catch(() => ({}));
-    const list = (json?.data || []) as Array<{
-      id?: number | string;
-      channel_order_id?: string;
-      status?: string;
-      shipments?: Array<{ id?: number | string; awb?: string; courier?: string }> | { id?: number | string; awb?: string; courier?: string };
-    }>;
-    const clean = channelOrderId.trim().toLowerCase();
-    const matched = list.find(
-      (o) => String(o.channel_order_id || '').trim().toLowerCase() === clean
+    const json = await res.json();
+    const rows = Array.isArray(json?.data) ? (json.data as Array<Record<string, unknown>>) : [];
+    const match = rows.find(
+      (r) =>
+        String(r.channel_order_id || '').trim() === target ||
+        String(r.id || '').trim() === target
     );
-    if (!matched?.id) return { success: false };
-
-    const shipment = Array.isArray(matched.shipments) ? matched.shipments[0] : matched.shipments;
+    if (!match) return { success: false };
+    const shipments = Array.isArray(match.shipments)
+      ? (match.shipments as Array<Record<string, unknown>>)
+      : [];
+    const shipment = shipments[0] || {};
     return {
       success: true,
-      shiprocketOrderId: String(matched.id),
-      shipmentId: shipment?.id ? Number(shipment.id) : undefined,
-      awbCode: shipment?.awb || undefined,
-      courierName: shipment?.courier || undefined,
-      status: matched.status || undefined,
+      shiprocketOrderId: match.id != null ? String(match.id) : undefined,
+      awbCode: String(shipment.awb || match.awb_code || '') || undefined,
+      courierName: String(shipment.courier || match.courier_name || '') || undefined,
+      status: String(match.status || shipment.status || '') || undefined,
+      shipmentId: shipment.id ? Number(shipment.id) : undefined,
     };
   } catch {
     return { success: false };
@@ -1025,10 +968,23 @@ export async function cancelShiprocketOrder(
       };
     } catch (err) {
       console.warn('[Shiprocket] Cancel API error:', err);
+      return {
+        success: false,
+        message: '',
+        error: err instanceof Error ? err.message : 'Shiprocket cancel API request failed',
+      };
     }
   }
 
-  // ── Mock Fallback ──
+  if (process.env.NODE_ENV === 'production') {
+    return {
+      success: false,
+      message: '',
+      error: 'Shiprocket credentials are not configured in production.',
+    };
+  }
+
+  // ── Mock Fallback (Dev only) ──
   return {
     success: true,
     message: `${orderIds.length} order(s) cancelled successfully (mock mode — no credentials).`,
@@ -1088,16 +1044,16 @@ export async function createShiprocketReturnOrder(
         pickup_email: 'support@goatednation.com',
         pickup_phone: String(payload.phone || '').replace(/\D/g, '').slice(-10) || '9988776655',
         pickup_isd_code: '91',
-        shipping_customer_name: 'Rishi Varma',
-        shipping_last_name: '',
-        shipping_address: 'House No 110, Mathikere MSR Nagar',
-        shipping_address_2: 'Opposite to Fortune Ladies PG',
-        shipping_city: 'Bangalore',
+        shipping_customer_name: 'GOATED NATION RETURNS',
+        shipping_last_name: 'HUB',
+        shipping_address: 'GOATED NATION Logistics Hub, Peenya Industrial Area',
+        shipping_address_2: 'Phase 1, Outer Ring Road',
+        shipping_city: 'Bengaluru',
         shipping_state: 'Karnataka',
         shipping_country: 'India',
-        shipping_pincode: getPickupPincode(),
-        shipping_email: 'rishivarmadatla@gmail.com',
-        shipping_phone: '8106708308',
+        shipping_pincode: '560054',
+        shipping_email: 'logistics@goatednation.com',
+        shipping_phone: '9988776655',
         order_items: payload.items.map((i) => ({
           name: i.name,
           sku: i.sku || 'GN-EXCHANGE',
@@ -1527,7 +1483,7 @@ export function mapShiprocketStatus(status?: string): TrackingResponse['currentS
   const s = status.toLowerCase();
   if (s.includes('rto')) return 'RTO';
   if (s.includes('cancel')) return 'CANCELLED';
-  if (s.includes('undelivered') || s.includes('ndr') || s.includes('failed delivery')) return 'NDR';
+  if (s.includes('not delivered') || s.includes('undelivered') || s.includes('ndr') || s.includes('failed delivery')) return 'NDR';
   if (s.includes('delivered')) return 'DELIVERED';
   if (s.includes('out for delivery') || s.includes('out_for_delivery')) return 'OUT_FOR_DELIVERY';
   if (s.includes('transit') || s.includes('shipped') || s.includes('picked up')) return 'IN_TRANSIT';
@@ -1543,14 +1499,17 @@ export function normalizeShiprocketOrderStatus(status?: string): string | null {
   if (!status) return null;
   const s = status.toLowerCase().trim();
   if (s.includes('rto')) return 'RTO';
-  if (s.includes('undelivered') || s.includes('ndr') || s.includes('failed delivery')) return 'NDR';
+  if (s.includes('not delivered') || s.includes('undelivered') || s.includes('ndr') || s.includes('failed delivery')) return 'NDR';
   if (s.includes('cancel')) return 'CANCELLED';
   if (s.includes('delivered')) return 'DELIVERED';
   if (s.includes('out for delivery') || s.includes('out_for_delivery')) return 'OUT_FOR_DELIVERY';
   if (s.includes('in transit') || s.includes('in_transit') || s.includes('shipped') || s.includes('picked up')) {
     return 'IN_TRANSIT';
   }
-  if (s.includes('manifest') || s.includes('pickup scheduled') || s.includes('pickup_scheduled') || s.includes('booked')) {
+  if (s.includes('manifest')) {
+    return 'MANIFESTED';
+  }
+  if (s.includes('pickup scheduled') || s.includes('pickup_scheduled') || s.includes('booked')) {
     return 'CONFIRMED';
   }
   return null;
@@ -1565,6 +1524,7 @@ const ORDER_STATUS_RANK: Record<string, number> = {
   NDR: 5,
   OUT_FOR_DELIVERY: 6,
   DELIVERED: 7,
+  CANCELLING: 8,
   RETURN_REQUESTED: 8,
   REFUNDED: 9,
   RTO: 8,

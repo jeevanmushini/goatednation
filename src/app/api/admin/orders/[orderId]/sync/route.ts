@@ -7,6 +7,7 @@ import {
   assignAWB,
   getShiprocketOrderById,
   findShiprocketOrderByChannelOrderId,
+  isOrderTransitionAllowed,
   normalizeShiprocketOrderStatus,
   isCodOrder,
 } from '@/lib/shiprocket';
@@ -53,17 +54,14 @@ export async function POST(
 
       let updatedStatus = order.status;
       if (existingSr.status) {
-        const srUpper = existingSr.status.toUpperCase();
-        if (srUpper.includes('UNDELIVERED') || srUpper.includes('NDR')) updatedStatus = 'NDR';
-        else if (srUpper.includes('DELIVERED') && !srUpper.includes('RTO')) updatedStatus = 'DELIVERED';
-        else if (srUpper.includes('OUT FOR DELIVERY')) updatedStatus = 'OUT_FOR_DELIVERY';
-        else if (srUpper.includes('IN TRANSIT') || srUpper.includes('SHIPPED') || srUpper.includes('PICKED UP')) updatedStatus = 'IN_TRANSIT';
-        else if (srUpper.includes('CANCEL')) updatedStatus = 'CANCELLED';
-        else if (srUpper.includes('RTO')) updatedStatus = 'RTO';
+        const normalized = normalizeShiprocketOrderStatus(existingSr.status);
+        if (normalized && isOrderTransitionAllowed(order.status, normalized)) {
+          updatedStatus = normalized;
+        }
       }
 
-      if (updatedStatus === 'DELIVERED') {
-        await markOrderDelivered(order.id).catch(() => {});
+      if (updatedStatus === 'DELIVERED' && order.status !== 'DELIVERED') {
+        await markOrderDelivered(order.id).catch(() => { });
       }
 
       await saveOrderToNeon({
@@ -87,9 +85,27 @@ export async function POST(
       });
     }
 
-    if (['CANCELLED', 'REFUNDED', 'DELIVERED', 'RETURN_REQUESTED', 'RTO'].includes((order.status || '').toUpperCase())) {
+    const upperStatus = (order.status || 'PENDING').toUpperCase();
+    if (
+      ['CANCELLED', 'REFUNDED', 'DELIVERED', 'RETURN_REQUESTED', 'RTO', 'CANCELLING', 'REFUND_INITIATED'].includes(
+        upperStatus
+      )
+    ) {
       return NextResponse.json(
         { success: false, error: `Cannot book a new Shiprocket shipment for an order in ${order.status} state.` },
+        { status: 400 }
+      );
+    }
+
+    if (
+      addr.paymentMethod !== 'COD' &&
+      (upperStatus === 'PENDING' || upperStatus === 'PAYMENT_FAILED')
+    ) {
+      return NextResponse.json(
+        {
+          success: false,
+          error: `Cannot book Prepaid shipment while order status is ${upperStatus}.`,
+        },
         { status: 400 }
       );
     }
@@ -101,51 +117,7 @@ export async function POST(
       );
     }
 
-    // Check Shiprocket by channel_order_id before creating a duplicate order
-    const existingByChannel = await findShiprocketOrderByChannelOrderId(order.id);
-    if (existingByChannel.success && existingByChannel.shiprocketOrderId) {
-      const normalized = existingByChannel.status
-        ? normalizeShiprocketOrderStatus(existingByChannel.status)
-        : null;
-      await saveOrderToNeon({
-        id: order.id,
-        shiprocketOrderId: existingByChannel.shiprocketOrderId,
-        shipmentId: existingByChannel.shipmentId
-          ? String(existingByChannel.shipmentId)
-          : order.shipmentId,
-        awbCode: existingByChannel.awbCode || order.awbCode,
-        courierName: existingByChannel.courierName || order.courierName,
-        trackingSyncedAt: new Date().toISOString(),
-        lastShippingError: '',
-        status: normalized || (order.status === 'PENDING' ? 'CONFIRMED' : order.status || 'CONFIRMED'),
-        items: [],
-      });
-      return NextResponse.json({
-        success: true,
-        shiprocketOrderId: existingByChannel.shiprocketOrderId,
-        shipmentId: existingByChannel.shipmentId,
-        courierName: existingByChannel.courierName,
-        awbCode: existingByChannel.awbCode,
-        status: normalized || order.status,
-      });
-    }
-
     const shippingFee = Number(order.shippingCharge || 0);
-    const mappedItems = items.map((i) => ({
-      name: String(i.name || i.title || 'Syndicate Garment'),
-      sku: String(i.sku || i.productId || 'GN-SKU'),
-      units: Math.max(1, Number(i.units || i.quantity || 1)),
-      sellingPrice: Math.max(1, Number(i.sellingPrice || i.price || 1)),
-    }));
-    const itemsSubtotal = Math.max(
-      1,
-      mappedItems.reduce((s, it) => s + it.sellingPrice * it.units, 0)
-    );
-    const effectiveDiscount = Math.max(
-      Number(order.discountAmount || 0),
-      Math.max(0, itemsSubtotal + shippingFee - Number(order.totalAmount || 0))
-    );
-
     const shiprocketOrder = await createShiprocketOrder({
       orderId: order.id,
       orderDate: order.createdAt || new Date().toISOString(),
@@ -157,11 +129,16 @@ export async function POST(
       state: addr.state || '',
       pincode: addr.pincode || '',
       paymentMethod: orderIsCod ? 'COD' : 'Prepaid',
-      subtotal: itemsSubtotal,
+      subtotal: Math.max(1, Number(order.totalAmount || 0) + Number(order.discountAmount || 0) - shippingFee),
       shippingCharge: shippingFee,
-      discount: effectiveDiscount,
+      discount: Number(order.discountAmount || 0),
       couponCode: order.couponCode,
-      items: mappedItems,
+      items: items.map((i) => ({
+        name: String(i.name || i.title || 'Syndicate Garment'),
+        sku: String(i.sku || i.productId || 'GN-SKU'),
+        units: Number(i.units || i.quantity || 1),
+        sellingPrice: Number(i.sellingPrice || i.price || 0),
+      })),
     });
 
     if (!shiprocketOrder.success) {
@@ -171,7 +148,7 @@ export async function POST(
         trackingSyncedAt: new Date().toISOString(),
         status: order.status,
         items: [],
-      }).catch(() => {});
+      }).catch(() => { });
       return NextResponse.json(
         { success: false, error: shiprocketOrder.error || 'Shiprocket sync failed' },
         { status: 502 }

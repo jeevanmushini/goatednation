@@ -336,18 +336,11 @@ export const CheckoutModal: React.FC<CheckoutModalProps> = ({ isOpen, onClose })
 
               const verifyData = await verifyRes.json();
               if (verifyData.success) {
+                await dispatchShiprocket(response.razorpay_order_id);
                 if (typeof window !== 'undefined') {
                   sessionStorage.removeItem('gn_abandoned_cart_id');
                 }
                 clearCart();
-                try {
-                  await dispatchShiprocket(response.razorpay_order_id);
-                } catch {
-                  setOrderId(response.razorpay_order_id);
-                  setAwbCode('Pending Assignment');
-                  setCourierName('Shiprocket Express');
-                  setStep('success');
-                }
               } else {
                 setCheckoutError(`Payment verification failed: ${verifyData.error || 'Invalid signature'}`);
               }
@@ -763,7 +756,7 @@ export const CheckoutModal: React.FC<CheckoutModalProps> = ({ isOpen, onClose })
                     ? 'Processing Order...'
                     : paymentMethod === 'cod'
                       ? 'Confirm Order (Cash on Delivery)'
-                      : `Place Order • ₹${getTotal().toLocaleString('en-IN')}`}
+                      : `Place Order • ₹${effectiveGrandTotal.toLocaleString('en-IN')}`}
                 </button>
               </div>
             </div>

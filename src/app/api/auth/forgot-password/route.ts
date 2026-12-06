@@ -37,13 +37,10 @@ export async function POST(req: NextRequest) {
     }
 
     if (user.provider !== 'credentials') {
-      return NextResponse.json(
-        {
-          success: false,
-          error: `This account is linked with ${user.provider}. Please sign in using ${user.provider}.`,
-        },
-        { status: 400 }
-      );
+      return NextResponse.json({
+        success: true,
+        message: 'If an account exists with this email, a 6-digit verification code has been dispatched.',
+      });
     }
 
     // Generate cryptographic 6-digit OTP

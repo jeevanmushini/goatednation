@@ -1,9 +1,11 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { requireAdmin } from '@/lib/auth/adminAuth';
-import { getAllOrdersFromNeon, saveOrderToNeon } from '@/lib/db/neon';
+import { getAllOrdersFromNeon, markOrderDelivered, saveOrderToNeon } from '@/lib/db/neon';
 import {
   createShiprocketOrder,
   findShiprocketOrderByChannelOrderId,
+  getShiprocketOrderById,
+  isOrderTransitionAllowed,
   normalizeShiprocketOrderStatus,
 } from '@/lib/shiprocket';
 import { recordShipmentEvent } from '@/lib/shippingLedger';
@@ -14,18 +16,72 @@ export async function POST(req: NextRequest) {
 
   try {
     const { orders } = await getAllOrdersFromNeon({ page: 1, limit: 100 });
-    const unbooked = orders.filter(
+    const activeOrders = orders.filter(
       (o) =>
-        !o.shiprocketOrderId &&
         !['CANCELLED', 'REFUNDED', 'DELIVERED', 'RTO', 'PAYMENT_FAILED'].includes(
           String(o.status || '').toUpperCase()
         )
     );
+    const unbooked = activeOrders.filter((o) => !o.shiprocketOrderId);
+    const bookedActive = activeOrders.filter((o) => Boolean(o.shiprocketOrderId));
 
     let synced = 0;
     let booked = 0;
+    let refreshed = 0;
     let failed = 0;
     const errors: Array<{ orderId: string; error: string }> = [];
+
+    for (const order of bookedActive) {
+      let srOrder: {
+        success: boolean;
+        shiprocketOrderId?: string;
+        shipmentId?: number;
+        awbCode?: string;
+        courierName?: string;
+        status?: string;
+        error?: string;
+      } = await getShiprocketOrderById(order.shiprocketOrderId!);
+      if (!srOrder.success) {
+        srOrder = await findShiprocketOrderByChannelOrderId(order.id);
+      }
+      if (!srOrder.success) {
+        failed++;
+        errors.push({ orderId: order.id, error: srOrder.error || 'Failed to fetch from Shiprocket' });
+        continue;
+      }
+
+      const normalized = srOrder.status
+        ? normalizeShiprocketOrderStatus(srOrder.status)
+        : null;
+      const canTransition = Boolean(normalized && isOrderTransitionAllowed(order.status, normalized));
+      const nextStatus = canTransition ? normalized! : order.status;
+      if (nextStatus === 'DELIVERED' && order.status !== 'DELIVERED') {
+        await markOrderDelivered(order.id).catch(() => {});
+      }
+
+      const nextAwb = srOrder.awbCode || order.awbCode;
+      const nextCourier = srOrder.courierName || order.courierName;
+      const nextShipmentId = srOrder.shipmentId ? String(srOrder.shipmentId) : order.shipmentId;
+      const changed =
+        canTransition ||
+        (Boolean(srOrder.awbCode) && srOrder.awbCode !== order.awbCode) ||
+        (Boolean(srOrder.courierName) && srOrder.courierName !== order.courierName);
+
+      if (changed) {
+        await saveOrderToNeon({
+          id: order.id,
+          shiprocketOrderId: srOrder.shiprocketOrderId || order.shiprocketOrderId,
+          shipmentId: nextShipmentId,
+          awbCode: nextAwb,
+          courierName: nextCourier,
+          trackingSyncedAt: new Date().toISOString(),
+          lastShippingError: '',
+          status: nextStatus,
+          items: [],
+        }).catch(() => {});
+        refreshed++;
+      }
+    }
 
     for (const order of unbooked) {
       // 1. Check if already in Shiprocket by channel_order_id
@@ -135,8 +191,10 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({
       success: true,
       checked: unbooked.length,
+      bookedActiveChecked: bookedActive.length,
       synced,
       booked,
+      refreshed,
       failed,
       errors,
     });

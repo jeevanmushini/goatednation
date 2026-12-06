@@ -96,25 +96,44 @@ export default function AdminCouponsPage() {
   };
 
   const toggleActive = async (c: AdminCoupon) => {
-    const res = await fetch('/api/admin/coupons', {
-      method: 'PATCH',
-      headers: {
-        'Content-Type': 'application/json',
-        ...(token ? { Authorization: `Bearer ${token}` } : {}),
-      },
-      body: JSON.stringify({ ...c, isActive: !c.isActive }),
-    });
-    if (res.ok) fetchCoupons();
+    try {
+      const res = await fetch('/api/admin/coupons', {
+        method: 'PATCH',
+        headers: {
+          'Content-Type': 'application/json',
+          ...(token ? { Authorization: `Bearer ${token}` } : {}),
+        },
+        body: JSON.stringify({ ...c, isActive: !c.isActive }),
+      });
+      if (res.ok) {
+        fetchCoupons();
+      } else {
+        const data = await res.json().catch(() => ({}));
+        setBanner({ type: 'error', msg: data.error || 'Failed to update coupon status.' });
+      }
+    } catch {
+      setBanner({ type: 'error', msg: 'Network error while updating coupon.' });
+    }
   };
 
   const handleDelete = async (c: AdminCoupon) => {
-    const res = await fetch(`/api/admin/coupons?id=${encodeURIComponent(c.id)}`, {
-      method: 'DELETE',
-      headers: token ? { Authorization: `Bearer ${token}` } : {},
-    });
-    if (res.ok) {
-      setBanner({ type: 'success', msg: `Deleted coupon ${c.code}.` });
-      fetchCoupons();
+    if (typeof window !== 'undefined' && !window.confirm(`Delete coupon ${c.code}?`)) {
+      return;
+    }
+    try {
+      const res = await fetch(`/api/admin/coupons?id=${encodeURIComponent(c.id)}`, {
+        method: 'DELETE',
+        headers: token ? { Authorization: `Bearer ${token}` } : {},
+      });
+      if (res.ok) {
+        setBanner({ type: 'success', msg: `Deleted coupon ${c.code}.` });
+        fetchCoupons();
+      } else {
+        const data = await res.json().catch(() => ({}));
+        setBanner({ type: 'error', msg: data.error || `Failed to delete coupon ${c.code}.` });
+      }
+    } catch {
+      setBanner({ type: 'error', msg: 'Network error while deleting coupon.' });
     }
   };
 
@@ -131,11 +150,10 @@ export default function AdminCouponsPage() {
 
       {banner && (
         <div
-          className={`p-3 rounded-lg border text-xs flex items-center space-x-2 ${
-            banner.type === 'success'
-              ? 'bg-emerald-50 border-emerald-200 text-emerald-800'
-              : 'bg-red-50 border-red-200 text-red-700'
-          }`}
+          className={`p-3 rounded-lg border text-xs flex items-center space-x-2 ${banner.type === 'success'
+            ? 'bg-emerald-50 border-emerald-200 text-emerald-800'
+            : 'bg-red-50 border-red-200 text-red-700'
+            }`}
         >
           {banner.type === 'success' ? (
             <CheckCircle2 className="w-4 h-4 shrink-0" />
@@ -152,7 +170,7 @@ export default function AdminCouponsPage() {
         className="bg-white border border-[#E5E5E5] rounded-xl p-5 space-y-4"
       >
         <h2 className="text-xs font-bold uppercase tracking-wider text-black flex items-center space-x-2">
-          <Plus className="w-4 h-4 text-[#DC2626]" />
+          <Plus className="w-4 h-4 text-[#FF4D00]" />
           <span>Create / Update Promo Code</span>
         </h2>
 
@@ -258,7 +276,7 @@ export default function AdminCouponsPage() {
                   <tr key={c.id} className="hover:bg-[#FAFAFA]">
                     <td className="p-3.5">
                       <div className="inline-flex items-center space-x-1.5 font-bold text-black">
-                        <Tag className="w-3.5 h-3.5 text-[#DC2626]" />
+                        <Tag className="w-3.5 h-3.5 text-[#FF4D00]" />
                         <span>{c.code}</span>
                       </div>
                       {c.description && <div className="text-[10px] text-[#777777] mt-0.5">{c.description}</div>}
@@ -272,9 +290,8 @@ export default function AdminCouponsPage() {
                     </td>
                     <td className="p-3.5">
                       <span
-                        className={`px-2 py-0.5 rounded text-[10px] font-bold uppercase ${
-                          c.isActive ? 'bg-emerald-100 text-emerald-800' : 'bg-neutral-200 text-neutral-600'
-                        }`}
+                        className={`px-2 py-0.5 rounded text-[10px] font-bold uppercase ${c.isActive ? 'bg-emerald-100 text-emerald-800' : 'bg-neutral-200 text-neutral-600'
+                          }`}
                       >
                         {c.isActive ? 'ACTIVE' : 'PAUSED'}
                       </span>

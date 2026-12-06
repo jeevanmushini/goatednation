@@ -36,7 +36,7 @@ export async function POST(req: NextRequest) {
         throw err;
       });
       if (livePayment) {
-        if (livePayment.status !== 'captured' && livePayment.status !== 'authorized') {
+        if (livePayment.status !== 'captured') {
           return NextResponse.json(
             { success: false, error: `Payment is not captured (status: ${livePayment.status})` },
             { status: 400 }
@@ -56,7 +56,7 @@ export async function POST(req: NextRequest) {
         }
         if (
           existingOrder?.totalAmount &&
-          Math.abs(Math.round(existingOrder.totalAmount * 100) - livePayment.amount) > 100
+          Math.round(existingOrder.totalAmount * 100) !== livePayment.amount
         ) {
           return NextResponse.json(
             { success: false, error: 'Paid amount mismatch detected.' },
@@ -90,23 +90,31 @@ export async function POST(req: NextRequest) {
       if (didTransitionToPaid && order) {
         const orderItems = (order.items || []) as Array<{ productId?: string; quantity?: number; units?: number }>;
         if (orderItems.length > 0) {
-          await decrementProductStock(
+          const stockRes = await decrementProductStock(
             orderItems
               .filter((i) => i.productId)
               .map((i) => ({ productId: String(i.productId), quantity: Number(i.quantity || i.units || 1) }))
-          ).catch((err) => console.warn('[Payment Verify] Stock decrement failed:', err));
+          ).catch((err) => ({ success: false, error: err instanceof Error ? err.message : 'Stock error' }));
+          if (!stockRes.success) {
+            console.error(`[Payment Verify] Stock exhaustion alert for order ${order.id}: ${stockRes.error}`);
+            await saveOrderToNeon({
+              id: order.id,
+              lastShippingError: `Stock check alert: ${stockRes.error || 'Insufficient stock'}`,
+              items: [],
+            }).catch(() => {});
+          }
         }
       }
 
       if (order?.couponCode) {
         const claimedCoupon = await claimOrderCouponCounted(order.id).catch(() => false);
         if (claimedCoupon) {
-          await incrementCouponUsageInNeon(order.couponCode).catch(() => {});
+          await incrementCouponUsageInNeon(order.couponCode).catch(() => { });
         }
       }
 
       if (order?.userEmail) {
-        await markCheckoutRecovered(order.userEmail).catch(() => {});
+        await markCheckoutRecovered(order.userEmail).catch(() => { });
       }
 
       // Idempotent server-side Shiprocket booking if not already created (SHIP-06)
@@ -115,20 +123,6 @@ export async function POST(req: NextRequest) {
         try {
           const itemsList = (order.items || []) as Array<Record<string, unknown>>;
           const shippingFee = Number(order.shippingCharge || 0);
-          const mappedItems = itemsList.map((i) => ({
-            name: String(i.name || i.title || 'Syndicate Garment'),
-            sku: String(i.sku || i.productId || 'GN-SKU'),
-            units: Math.max(1, Number(i.units || i.quantity || 1)),
-            sellingPrice: Math.max(1, Number(i.sellingPrice || i.price || 1)),
-          }));
-          const itemsSubtotal = Math.max(
-            1,
-            mappedItems.reduce((s, it) => s + it.sellingPrice * it.units, 0)
-          );
-          const effectiveDiscount = Math.max(
-            Number(order.discountAmount || 0),
-            Math.max(0, itemsSubtotal + shippingFee - Number(order.totalAmount || 0))
-          );
           const sr = await createShiprocketOrder({
             orderId: order.id,
             orderDate: order.createdAt || new Date().toISOString(),
@@ -140,11 +134,16 @@ export async function POST(req: NextRequest) {
             state: addr.state || '',
             pincode: addr.pincode,
             paymentMethod: 'Prepaid',
-            subtotal: itemsSubtotal,
+            subtotal: Math.max(1, Number(order.totalAmount || 0) + Number(order.discountAmount || 0) - shippingFee),
             shippingCharge: shippingFee,
-            discount: effectiveDiscount,
+            discount: Number(order.discountAmount || 0),
             couponCode: order.couponCode,
-            items: mappedItems,
+            items: itemsList.map((i) => ({
+              name: String(i.name || i.title || 'Syndicate Garment'),
+              sku: String(i.sku || i.productId || 'GN-SKU'),
+              units: Number(i.units || i.quantity || 1),
+              sellingPrice: Number(i.sellingPrice || i.price || 0),
+            })),
           });
 
           if (sr.success) {
@@ -169,43 +168,32 @@ export async function POST(req: NextRequest) {
               eventType: 'SHIPMENT_BOOKED',
               details: sr,
             });
-          } else {
-            await saveOrderToNeon({
-              id: order.id,
-              lastShippingError: sr.error || 'Shiprocket booking rejected during payment verification.',
-              trackingSyncedAt: new Date().toISOString(),
-              status: order.status,
-              items: [],
-            }).catch(() => {});
           }
         } catch (srErr) {
-          const msg = srErr instanceof Error ? srErr.message : 'Shiprocket booking error';
           console.warn('[Payment Verify] Server-side Shiprocket fallback notice:', srErr);
-          await saveOrderToNeon({
-            id: order.id,
-            lastShippingError: msg,
-            trackingSyncedAt: new Date().toISOString(),
-            status: order.status,
-            items: [],
-          }).catch(() => {});
         }
       }
 
       // Dispatch Order Confirmation Email
       if (order && order.userEmail) {
         try {
+          const emailItems = ((order.items as Array<Record<string, unknown>>) || []).map((i) => ({
+            title: String(i.title || i.name || 'Syndicate Garment'),
+            price: Number(i.price || i.sellingPrice || i.selling_price || 0),
+            quantity: Number(i.quantity || i.units || 1),
+            size: (i.size as string) || undefined,
+            color: (i.color as string) || undefined,
+          }));
+          const computedSubtotal =
+            emailItems.reduce((sum, i) => sum + i.price * i.quantity, 0) ||
+            Number(order.totalAmount || 0) + Number(order.discountAmount || 0);
           await sendOrderConfirmationEmail({
             to: order.userEmail,
             orderId: order.id,
             customerName: addr.customerName || 'Collector',
-            items: ((order.items as Array<Record<string, unknown>>) || []).map((i) => ({
-              title: String(i.title || i.name || 'Syndicate Garment'),
-              price: Number(i.price || i.sellingPrice || i.selling_price || 0),
-              quantity: Number(i.quantity || i.units || 1),
-              size: (i.size as string) || undefined,
-              color: (i.color as string) || undefined,
-            })),
-            subtotal: Number(order.totalAmount || 0) + Number(order.discountAmount || 0),
+            items: emailItems,
+            subtotal: computedSubtotal,
+            shippingCharge: Number(order.shippingCharge || 0),
             discount: Number(order.discountAmount || 0),
             totalAmount: order.totalAmount || 0,
             shippingAddress: addr,

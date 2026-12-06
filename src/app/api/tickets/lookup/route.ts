@@ -62,8 +62,33 @@ function sanitizeOrderForPublic(order: Record<string, unknown> | null, isAuthori
   };
 }
 
+const lookupRateMap = new Map<string, { count: number; resetAt: number }>();
+
+function isLookupRateLimited(ip: string): boolean {
+  const now = Date.now();
+  if (lookupRateMap.size > 500) {
+    for (const [k, v] of lookupRateMap.entries()) {
+      if (now > v.resetAt) lookupRateMap.delete(k);
+    }
+  }
+  const entry = lookupRateMap.get(ip);
+  if (!entry || now > entry.resetAt) {
+    lookupRateMap.set(ip, { count: 1, resetAt: now + 60_000 });
+    return false;
+  }
+  entry.count += 1;
+  return entry.count > 20;
+}
+
 export async function GET(req: NextRequest) {
   try {
+    const ip = req.headers.get('x-forwarded-for')?.split(',')[0]?.trim() || 'unknown';
+    if (isLookupRateLimited(ip)) {
+      return NextResponse.json(
+        { success: false, error: 'Too many lookup requests. Please wait a minute.' },
+        { status: 429 }
+      );
+    }
     const { searchParams } = new URL(req.url);
     const identifier = (searchParams.get('identifier') || searchParams.get('orderId') || searchParams.get('awb') || '').trim();
 

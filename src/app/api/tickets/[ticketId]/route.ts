@@ -111,7 +111,14 @@ export async function POST(
 
     // 1. Handle CSAT Rating Submission
     if (rating !== undefined && rating !== null) {
-      const numericRating = Math.min(Math.max(Number(rating), 1), 5);
+      const parsedRating = Number(rating);
+      if (!Number.isFinite(parsedRating)) {
+        return NextResponse.json(
+          { success: false, error: 'Rating must be a valid number between 1 and 5.' },
+          { status: 400 }
+        );
+      }
+      const numericRating = Math.min(Math.max(Math.round(parsedRating), 1), 5);
       await updateTicketInNeon(ticket.id, {
         customerRating: numericRating,
       });
@@ -132,7 +139,7 @@ export async function POST(
         id: `msg_${Date.now().toString(36)}_${Math.random().toString(36).substring(2, 6)}`,
         ticketId: ticket.id,
         senderType: auth.isStaff ? 'ADMIN' : 'CUSTOMER',
-        senderName: senderName || (auth.isStaff ? 'Syndicate Support' : ticket.customerName),
+        senderName: auth.isStaff ? senderName || 'Syndicate Support' : ticket.customerName,
         senderEmail: auth.isStaff ? 'support@goatednation.com' : ticket.customerEmail,
         message: message || 'Customer requested to reopen this ticket for further resolution.',
         attachments: Array.isArray(attachments) ? attachments : [],
@@ -160,7 +167,7 @@ export async function POST(
       id: `msg_${Date.now().toString(36)}_${Math.random().toString(36).substring(2, 6)}`,
       ticketId: ticket.id,
       senderType: auth.isStaff ? 'ADMIN' : 'CUSTOMER',
-      senderName: senderName || (auth.isStaff ? 'Syndicate Support' : ticket.customerName),
+      senderName: auth.isStaff ? senderName || 'Syndicate Support' : ticket.customerName,
       senderEmail: auth.isStaff ? 'support@goatednation.com' : ticket.customerEmail,
       message: message.trim(),
       attachments: Array.isArray(attachments) ? attachments : [],

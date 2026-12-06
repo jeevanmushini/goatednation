@@ -73,8 +73,8 @@ export default function ProductDetailPage({
                 ...prev,
                 products: exists
                   ? prev.products.map((p) =>
-                      p.id === json.product.id || p.slug === json.product.slug ? json.product : p
-                    )
+                    p.id === json.product.id || p.slug === json.product.slug ? json.product : p
+                  )
                   : [json.product, ...prev.products],
               };
             });
@@ -114,6 +114,7 @@ export default function ProductDetailPage({
   React.useEffect(() => {
     if (!product) return;
     const id = requestAnimationFrame(() => {
+      setSelectedImageIndex(0);
       if (product.sizes[0]) setSelectedSize(product.sizes[0]);
       if (product.colors[0]?.name) setSelectedColor(product.colors[0].name);
     });
@@ -267,7 +268,7 @@ export default function ProductDetailPage({
     Math.round(((product.originalPrice - product.price) / product.originalPrice) * 100);
 
   return (
-    <div className="flex flex-col min-h-screen bg-[#FFFFFF] text-black antialiased selection:bg-[#DC2626] selection:text-white">
+    <div className="flex flex-col min-h-screen bg-[#FFFFFF] text-black antialiased selection:bg-[#FF4D00] selection:text-white">
       <ZeninAnnouncementBar />
       <ZeninHeader />
 
@@ -312,11 +313,10 @@ export default function ProductDetailPage({
                     setSlideDirection(idx >= selectedImageIndex ? 1 : -1);
                     setSelectedImageIndex(idx);
                   }}
-                  className={`relative w-16 h-20 sm:w-20 sm:h-24 rounded overflow-hidden bg-[#F4F4F4] border transition-all cursor-pointer ${
-                    selectedImageIndex === idx
-                      ? 'border-2 border-black shadow-md'
-                      : 'border-[#EAEAEA] hover:border-[#999999]'
-                  }`}
+                  className={`relative w-16 h-20 sm:w-20 sm:h-24 rounded overflow-hidden bg-[#F4F4F4] border transition-all cursor-pointer ${selectedImageIndex === idx
+                    ? 'border-2 border-black shadow-md'
+                    : 'border-[#EAEAEA] hover:border-[#999999]'
+                    }`}
                 >
                   <Image
                     src={img}
@@ -414,11 +414,10 @@ export default function ProductDetailPage({
               <div className="absolute top-4 right-4 flex flex-col gap-2 z-10">
                 <button
                   onClick={() => toggleWishlist(product)}
-                  className={`p-2.5 rounded-full backdrop-blur-md transition-all shadow-sm ${
-                    isSaved
-                      ? 'bg-[#8A1616] text-white'
-                      : 'bg-white/90 text-black/70 hover:text-black hover:bg-white'
-                  }`}
+                  className={`p-2.5 rounded-full backdrop-blur-md transition-all shadow-sm ${isSaved
+                    ? 'bg-[#8A1616] text-white'
+                    : 'bg-white/90 text-black/70 hover:text-black hover:bg-white'
+                    }`}
                   aria-label="Toggle Wishlist"
                 >
                   <Heart className={`w-4 h-4 ${isSaved ? 'fill-current' : ''}`} />
@@ -445,7 +444,7 @@ export default function ProductDetailPage({
             <div>
               {/* Anime Franchise & Rating */}
               <div className="flex items-center justify-between">
-                <span className="text-[11px] font-mono font-bold uppercase tracking-widest text-[#DC2626]">
+                <span className="text-[11px] font-mono font-bold uppercase tracking-widest text-[#FF4D00]">
                   {product.anime}
                 </span>
                 <div className="flex items-center text-xs font-mono text-black">
@@ -501,11 +500,10 @@ export default function ProductDetailPage({
                       <button
                         key={c.name}
                         onClick={() => setSelectedColor(c.name)}
-                        className={`flex items-center space-x-2 px-3 py-1.5 rounded border text-xs font-mono transition-all ${
-                          selectedColor === c.name
-                            ? 'bg-black text-white border-black font-bold'
-                            : 'bg-white border-[#D5D5D5] text-[#555555] hover:text-black hover:border-black'
-                        }`}
+                        className={`flex items-center space-x-2 px-3 py-1.5 rounded border text-xs font-mono transition-all ${selectedColor === c.name
+                          ? 'bg-black text-white border-black font-bold'
+                          : 'bg-white border-[#D5D5D5] text-[#555555] hover:text-black hover:border-black'
+                          }`}
                       >
                         <span className="w-2.5 h-2.5 rounded-full border border-black/20" style={{ backgroundColor: c.hex }} />
                         <span>{c.name}</span>
@@ -535,11 +533,10 @@ export default function ProductDetailPage({
                     <button
                       key={size}
                       onClick={() => setSelectedSize(size)}
-                      className={`py-2 px-3 rounded text-center font-mono text-xs font-bold transition-all border ${
-                        selectedSize === size
-                          ? 'bg-black text-white border-black shadow-sm'
-                          : 'bg-white text-black border-[#D5D5D5] hover:border-black'
-                      }`}
+                      className={`py-2 px-3 rounded text-center font-mono text-xs font-bold transition-all border ${selectedSize === size
+                        ? 'bg-black text-white border-black shadow-sm'
+                        : 'bg-white text-black border-[#D5D5D5] hover:border-black'
+                        }`}
                     >
                       {size}
                     </button>

@@ -36,7 +36,7 @@ export const CartDrawer: React.FC = () => {
   const total = getTotal();
   const itemCount = getItemCount();
 
-  const freeShippingThreshold = settings?.freeShippingThreshold || 999;
+  const freeShippingThreshold = settings?.freeShippingThreshold ?? 999;
   const progressPercent = Math.min(100, Math.round((subtotal / freeShippingThreshold) * 100));
   const amountRemaining = Math.max(0, freeShippingThreshold - subtotal);
 
@@ -228,10 +228,10 @@ export const CartDrawer: React.FC = () => {
                       className="flex-1 bg-white border border-[#D5D5D5] rounded-lg px-3 py-1.5 text-xs text-black uppercase placeholder-[#888888] outline-none focus:border-[#DC2626] font-mono"
                     />
                     <button
-                      onClick={() => {
+                      onClick={async () => {
                         if (couponInput) {
-                          applyCoupon(couponInput);
-                          setCouponInput('');
+                          const ok = await applyCoupon(couponInput);
+                          if (ok) setCouponInput('');
                         }
                       }}
                       className="px-3.5 py-1.5 bg-black hover:bg-[#DC2626] text-white text-xs font-mono font-bold rounded-lg transition-colors uppercase tracking-wider"

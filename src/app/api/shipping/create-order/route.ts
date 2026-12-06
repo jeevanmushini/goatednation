@@ -233,16 +233,16 @@ export async function POST(req: NextRequest) {
           const baseProductId = i.sku?.includes('-') ? i.sku.split('-').slice(0, -1).join('-') : i.sku;
           return { productId: baseProductId, quantity: Number(i.units || 1) };
         })
-      ).catch(() => {});
+      ).catch(() => { });
     }
 
     if (payload.email) {
-      await markCheckoutRecovered(payload.email).catch(() => {});
+      await markCheckoutRecovered(payload.email).catch(() => { });
     }
     if (payload.couponCode && payload.paymentMethod === 'COD') {
       const claimedCoupon = await claimOrderCouponCounted(finalOrderId).catch(() => false);
       if (claimedCoupon) {
-        await incrementCouponUsageInNeon(payload.couponCode).catch(() => {});
+        await incrementCouponUsageInNeon(payload.couponCode).catch(() => { });
       }
     }
 
