@@ -624,6 +624,8 @@ export async function saveOrderToNeon(order: {
     const hasDiscountAmount = order.discountAmount !== undefined;
     const hasShippingCharge = order.shippingCharge !== undefined;
     const hasPackageWeight = order.packageWeight !== undefined;
+    const hasItems = incomingItems.length > 0;
+    const hasAddress = Object.keys(incomingAddr).length > 0;
     await sql`
       INSERT INTO app_orders (
         id, user_email, razorpay_order_id, razorpay_payment_id,
@@ -685,8 +687,8 @@ export async function saveOrderToNeon(order: {
         refund_id = COALESCE(NULLIF(EXCLUDED.refund_id, ''), app_orders.refund_id),
         refund_amount = CASE WHEN EXCLUDED.refund_amount > 0 THEN EXCLUDED.refund_amount ELSE app_orders.refund_amount END,
         refund_status = COALESCE(NULLIF(EXCLUDED.refund_status, ''), app_orders.refund_status),
-        items = CASE WHEN jsonb_array_length(EXCLUDED.items) > 0 THEN EXCLUDED.items ELSE app_orders.items END,
-        shipping_address = CASE WHEN EXCLUDED.shipping_address <> '{}'::jsonb THEN EXCLUDED.shipping_address ELSE app_orders.shipping_address END,
+        items = CASE WHEN ${hasItems} THEN EXCLUDED.items ELSE app_orders.items END,
+        shipping_address = CASE WHEN ${hasAddress} THEN EXCLUDED.shipping_address ELSE app_orders.shipping_address END,
         total_amount = CASE WHEN ${hasTotalAmount} THEN EXCLUDED.total_amount ELSE app_orders.total_amount END,
         discount_amount = CASE WHEN ${hasDiscountAmount} THEN EXCLUDED.discount_amount ELSE app_orders.discount_amount END,
         coupon_code = COALESCE(NULLIF(EXCLUDED.coupon_code, ''), app_orders.coupon_code),
