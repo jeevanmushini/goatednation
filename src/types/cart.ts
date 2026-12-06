@@ -19,6 +19,7 @@ export interface CouponDiscount {
   discountPercentage: number;
   discountType?: 'PERCENT' | 'FLAT';
   discountValue?: number;
+  minOrderAmount?: number | null;
   maxDiscountAmount?: number | null;
   description: string;
 }

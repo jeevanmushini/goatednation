@@ -257,560 +257,586 @@ let hasClientSyncedFromServer = false;
 
 const createCmsStore = () =>
   create<CmsState>()((set, get) => ({
-      heroSlides: INITIAL_HERO_SLIDES,
-      categories: INITIAL_CATEGORIES,
-      products: [],
-      banners: INITIAL_BANNERS,
-      brandStory: INITIAL_BRAND_STORY,
-      newsletter: INITIAL_NEWSLETTER,
-      sections: INITIAL_SECTIONS,
-      settings: INITIAL_SETTINGS,
-      navigation: INITIAL_NAVIGATION,
-      media: INITIAL_MEDIA,
-      heroBottoms: INITIAL_HERO_BOTTOMS,
-      stackCards: INITIAL_STACK_ITEMS,
-      editorialBanner: INITIAL_EDITORIAL_BANNER,
-      announcement: INITIAL_ANNOUNCEMENT,
-      deletedProductIds: [],
-      lastPublishedAt: '2026-11-06T12:00:00Z',
-      isDraft: false,
+    heroSlides: INITIAL_HERO_SLIDES,
+    categories: INITIAL_CATEGORIES,
+    products: [],
+    banners: INITIAL_BANNERS,
+    brandStory: INITIAL_BRAND_STORY,
+    newsletter: INITIAL_NEWSLETTER,
+    sections: INITIAL_SECTIONS,
+    settings: INITIAL_SETTINGS,
+    navigation: INITIAL_NAVIGATION,
+    media: INITIAL_MEDIA,
+    heroBottoms: INITIAL_HERO_BOTTOMS,
+    stackCards: INITIAL_STACK_ITEMS,
+    editorialBanner: INITIAL_EDITORIAL_BANNER,
+    announcement: INITIAL_ANNOUNCEMENT,
+    deletedProductIds: [],
+    lastPublishedAt: '2026-11-06T12:00:00Z',
+    isDraft: false,
 
-      // Zenin Hero Bottoms Implementations (Unified Sync with Products Catalog)
-      updateHeroBottom: (id, item) => {
-        const currentState = get();
-        const existingBottom = currentState.heroBottoms.find((b) => b.id === id);
-        if (!existingBottom) return;
+    // Zenin Hero Bottoms Implementations (Unified Sync with Products Catalog)
+    updateHeroBottom: (id, item) => {
+      const currentState = get();
+      const existingBottom = currentState.heroBottoms.find((b) => b.id === id);
+      if (!existingBottom) return;
 
-        const mergedBottom: CmsHeroBottomItem = { ...existingBottom, ...item };
-        let updatedProducts = [...currentState.products];
+      const mergedBottom: CmsHeroBottomItem = { ...existingBottom, ...item };
+      let updatedProducts = [...currentState.products];
 
-        // If explicitly linking to an existing product via productId, sync metadata unless overridden
-        const linkTargetProductId = mergedBottom.productId;
-        const slugFromLink = mergedBottom.link?.startsWith('/products/')
-          ? mergedBottom.link.replace('/products/', '').split('?')[0]
-          : undefined;
+      // If explicitly linking to an existing product via productId, sync metadata unless overridden
+      const linkTargetProductId = mergedBottom.productId;
+      const slugFromLink = mergedBottom.link?.startsWith('/products/')
+        ? mergedBottom.link.replace('/products/', '').split('?')[0]
+        : undefined;
 
-        const matchedProduct =
-          (linkTargetProductId
-            ? updatedProducts.find((p) => p.id === linkTargetProductId)
-            : undefined) ||
-          (mergedBottom.productSlug
-            ? updatedProducts.find((p) => p.slug === mergedBottom.productSlug)
-            : undefined) ||
-          (slugFromLink ? updatedProducts.find((p) => p.slug === slugFromLink) : undefined);
+      const matchedProduct =
+        (linkTargetProductId
+          ? updatedProducts.find((p) => p.id === linkTargetProductId)
+          : undefined) ||
+        (mergedBottom.productSlug
+          ? updatedProducts.find((p) => p.slug === mergedBottom.productSlug)
+          : undefined) ||
+        (slugFromLink ? updatedProducts.find((p) => p.slug === slugFromLink) : undefined);
 
+      if (matchedProduct) {
+        const nextTitle = item.name !== undefined ? item.name.trim() || matchedProduct.title : matchedProduct.title;
+        const nextPrice = item.price !== undefined ? parsePriceNumber(item.price) : matchedProduct.price;
+        const nextImages =
+          item.image !== undefined && item.image
+            ? [item.image, ...matchedProduct.images.slice(1)]
+            : matchedProduct.images;
+        const nextBadge = item.badge !== undefined ? item.badge : matchedProduct.badge;
+        const nextColors =
+          item.color !== undefined
+            ? [{ name: item.color, hex: matchedProduct.colors?.[0]?.hex || '#111111', class: matchedProduct.colors?.[0]?.class || 'bg-[#111111]' }, ...(matchedProduct.colors?.slice(1) || [])]
+            : matchedProduct.colors;
+
+        const updatedProd: Product = {
+          ...matchedProduct,
+          title: nextTitle,
+          price: nextPrice,
+          images: nextImages,
+          badge: nextBadge,
+          colors: nextColors,
+        };
+        updatedProducts = updatedProducts.map((p) => (p.id === matchedProduct!.id ? updatedProd : p));
+        mergedBottom.productId = matchedProduct.id;
+        mergedBottom.productSlug = matchedProduct.slug;
+        if (!item.link || mergedBottom.link === '/collections') {
+          mergedBottom.link = `/products/${matchedProduct.slug}`;
+        }
+      } else {
+        // Auto-create and link a Product for legacy/unlinked silhouettes on first edit
+        const newProductId = `prod-${Date.now()}`;
+        const newSlug = ensureUniqueSlug(toProductSlug(mergedBottom.name), updatedProducts);
+        const createdProd = buildProductFromHeroBottom(mergedBottom, newProductId, newSlug);
+        updatedProducts = [createdProd, ...updatedProducts];
+        mergedBottom.productId = newProductId;
+        mergedBottom.productSlug = newSlug;
+        mergedBottom.link = `/products/${newSlug}`;
+      }
+
+      const updatedBottoms = currentState.heroBottoms.map((b) => (b.id === id ? mergedBottom : b));
+      set({
+        heroBottoms: updatedBottoms,
+        products: updatedProducts,
+        isDraft: true,
+      });
+      triggerServerSync({ ...get(), heroBottoms: updatedBottoms, products: updatedProducts }, true);
+    },
+
+    addHeroBottom: (item) => {
+      const currentState = get();
+      let updatedProducts = [...currentState.products];
+      let productId = item.productId;
+      let productSlug = item.productSlug;
+
+      const existingProduct = productId
+        ? updatedProducts.find((p) => p.id === productId)
+        : undefined;
+
+      if (existingProduct) {
+        productId = existingProduct.id;
+        productSlug = existingProduct.slug;
+      } else {
+        productId = `prod-${Date.now()}`;
+        productSlug = ensureUniqueSlug(toProductSlug(item.name), updatedProducts);
+        const newProduct = buildProductFromHeroBottom(item, productId, productSlug);
+        updatedProducts = [newProduct, ...updatedProducts];
+      }
+
+      const newItem: CmsHeroBottomItem = {
+        ...item,
+        id: `b-${Date.now()}`,
+        productId,
+        productSlug,
+        link: `/products/${productSlug}`,
+      };
+      const updatedBottoms = [...currentState.heroBottoms, newItem];
+      set({ heroBottoms: updatedBottoms, products: updatedProducts, isDraft: true });
+      triggerServerSync({ ...get(), heroBottoms: updatedBottoms, products: updatedProducts }, true);
+    },
+
+    deleteHeroBottom: (id) => {
+      const updated = get().heroBottoms.filter((b) => b.id !== id);
+      set({
+        heroBottoms: updated,
+        isDraft: true,
+      });
+      triggerServerSync({ ...get(), heroBottoms: updated }, true);
+    },
+
+    // Zenin 3D Stack Cards Implementations (Supports product linking & sync)
+    updateStackCard: (id, card) => {
+      const currentState = get();
+      const existingCard = currentState.stackCards.find((c) => c.id === id);
+      if (!existingCard) return;
+
+      const mergedCard: CmsStackCardItem = { ...existingCard, ...card };
+      let updatedProducts = [...currentState.products];
+
+      if (mergedCard.productId) {
+        const matchedProduct = updatedProducts.find((p) => p.id === mergedCard.productId);
         if (matchedProduct) {
-          const nextTitle = item.name !== undefined ? item.name.trim() || matchedProduct.title : matchedProduct.title;
-          const nextPrice = item.price !== undefined ? parsePriceNumber(item.price) : matchedProduct.price;
+          const nextTitle = card.title !== undefined ? card.title : matchedProduct.title;
           const nextImages =
-            item.image !== undefined && item.image
-              ? [item.image, ...matchedProduct.images.slice(1)]
+            card.image !== undefined && card.image
+              ? [card.image, ...matchedProduct.images.slice(1)]
               : matchedProduct.images;
-          const nextBadge = item.badge !== undefined ? item.badge : matchedProduct.badge;
-          const nextColors =
-            item.color !== undefined
-              ? [{ name: item.color, hex: matchedProduct.colors?.[0]?.hex || '#111111', class: matchedProduct.colors?.[0]?.class || 'bg-[#111111]' }, ...(matchedProduct.colors?.slice(1) || [])]
-              : matchedProduct.colors;
-
-          const updatedProd: Product = {
-            ...matchedProduct,
-            title: nextTitle,
-            price: nextPrice,
-            images: nextImages,
-            badge: nextBadge,
-            colors: nextColors,
-          };
-          updatedProducts = updatedProducts.map((p) => (p.id === matchedProduct!.id ? updatedProd : p));
-          mergedBottom.productId = matchedProduct.id;
-          mergedBottom.productSlug = matchedProduct.slug;
-          if (!item.link || mergedBottom.link === '/collections') {
-            mergedBottom.link = `/products/${matchedProduct.slug}`;
+          updatedProducts = updatedProducts.map((p) =>
+            p.id === matchedProduct.id ? { ...p, title: nextTitle, images: nextImages } : p
+          );
+          mergedCard.productSlug = matchedProduct.slug;
+          if (!card.link) {
+            mergedCard.link = `/products/${matchedProduct.slug}`;
           }
-        } else {
-          // Auto-create and link a Product for legacy/unlinked silhouettes on first edit
-          const newProductId = `prod-${Date.now()}`;
-          const newSlug = ensureUniqueSlug(toProductSlug(mergedBottom.name), updatedProducts);
-          const createdProd = buildProductFromHeroBottom(mergedBottom, newProductId, newSlug);
-          updatedProducts = [createdProd, ...updatedProducts];
-          mergedBottom.productId = newProductId;
-          mergedBottom.productSlug = newSlug;
-          mergedBottom.link = `/products/${newSlug}`;
         }
+      }
 
-        const updatedBottoms = currentState.heroBottoms.map((b) => (b.id === id ? mergedBottom : b));
-        set({
-          heroBottoms: updatedBottoms,
-          products: updatedProducts,
-          isDraft: true,
-        });
-        triggerServerSync({ ...get(), heroBottoms: updatedBottoms, products: updatedProducts }, true);
-      },
+      const updated = currentState.stackCards.map((c) => (c.id === id ? mergedCard : c));
+      set({
+        stackCards: updated,
+        products: updatedProducts,
+        isDraft: true,
+      });
+      triggerServerSync({ ...get(), stackCards: updated, products: updatedProducts }, true);
+    },
 
-      addHeroBottom: (item) => {
-        const currentState = get();
-        let updatedProducts = [...currentState.products];
-        let productId = item.productId;
-        let productSlug = item.productSlug;
+    addStackCard: (card) => {
+      const newCard: CmsStackCardItem = {
+        ...card,
+        id: `s-${Date.now()}`,
+        link: card.productSlug ? `/products/${card.productSlug}` : card.link,
+      };
+      const updated = [...get().stackCards, newCard];
+      set({ stackCards: updated, isDraft: true });
+      triggerServerSync({ ...get(), stackCards: updated }, true);
+    },
 
-        const existingProduct = productId
-          ? updatedProducts.find((p) => p.id === productId)
-          : undefined;
+    deleteStackCard: (id) => {
+      const updated = get().stackCards.filter((c) => c.id !== id);
+      set({
+        stackCards: updated,
+        isDraft: true,
+      });
+      triggerServerSync({ ...get(), stackCards: updated }, true);
+    },
 
-        if (existingProduct) {
-          productId = existingProduct.id;
-          productSlug = existingProduct.slug;
-        } else {
-          productId = `prod-${Date.now()}`;
-          productSlug = ensureUniqueSlug(toProductSlug(item.name), updatedProducts);
-          const newProduct = buildProductFromHeroBottom(item, productId, productSlug);
-          updatedProducts = [newProduct, ...updatedProducts];
+    // Editorial Banner & Announcement Implementations
+    updateEditorialBanner: (banner) => {
+      const updated = { ...get().editorialBanner, ...banner };
+      set({
+        editorialBanner: updated,
+        isDraft: true,
+      });
+      triggerServerSync({ ...get(), editorialBanner: updated }, true);
+    },
+
+    updateAnnouncement: (announcement) => {
+      const updated = { ...get().announcement, ...announcement };
+      set({
+        announcement: updated,
+        isDraft: true,
+      });
+      triggerServerSync({ ...get(), announcement: updated }, true);
+    },
+
+    updateHeroSlide: (id, slide) => {
+      const updated = get().heroSlides.map((s) => (s.id === id ? { ...s, ...slide } : s));
+      set({ heroSlides: updated, isDraft: true });
+      triggerServerSync({ ...get(), heroSlides: updated }, true);
+    },
+
+    addHeroSlide: (slide) => {
+      const newSlide: CmsHeroSlide = {
+        ...slide,
+        id: `hero-${Date.now()}`,
+        order: get().heroSlides.length + 1,
+      };
+      const updated = [...get().heroSlides, newSlide];
+      set({ heroSlides: updated, isDraft: true });
+      triggerServerSync({ ...get(), heroSlides: updated }, true);
+    },
+
+    deleteHeroSlide: (id) => {
+      const updated = get().heroSlides.filter((s) => s.id !== id);
+      set({ heroSlides: updated, isDraft: true });
+      triggerServerSync({ ...get(), heroSlides: updated }, true);
+    },
+
+    updateCategory: (id, cat) => {
+      const updated = get().categories.map((c) => (c.id === id ? { ...c, ...cat } : c));
+      set({ categories: updated, isDraft: true });
+      triggerServerSync({ ...get(), categories: updated }, true);
+    },
+
+    addCategory: (cat) => {
+      const newCat: CmsCategory = {
+        ...cat,
+        id: `cat-${Date.now()}`,
+        order: get().categories.length + 1,
+      };
+      const updated = [...get().categories, newCat];
+      set({ categories: updated, isDraft: true });
+      triggerServerSync({ ...get(), categories: updated }, true);
+    },
+
+    deleteCategory: (id) => {
+      const updated = get().categories.filter((c) => c.id !== id);
+      set({ categories: updated, isDraft: true });
+      triggerServerSync({ ...get(), categories: updated }, true);
+    },
+
+    reorderCategories: (orderedIds) => {
+      const map = new Map(get().categories.map((c) => [c.id, c]));
+      const reordered = orderedIds
+        .map((id, index) => {
+          const item = map.get(id);
+          return item ? { ...item, order: index + 1 } : null;
+        })
+        .filter(Boolean) as CmsCategory[];
+      set({ categories: reordered, isDraft: true });
+      triggerServerSync({ ...get(), categories: reordered }, true);
+    },
+
+    addProduct: (product) => {
+      const updated = [product, ...get().products];
+      set({ products: updated, isDraft: true });
+      triggerServerSync({ ...get(), products: updated }, true);
+    },
+
+    updateProduct: (id, product) => {
+      const currentState = get();
+      let updatedProduct: Product | undefined;
+      const updatedProducts = currentState.products.map((p) => {
+        if (p.id === id) {
+          updatedProduct = { ...p, ...product };
+          return updatedProduct;
         }
+        return p;
+      });
 
-        const newItem: CmsHeroBottomItem = {
-          ...item,
-          id: `b-${Date.now()}`,
-          productId,
-          productSlug,
-          link: `/products/${productSlug}`,
-        };
-        const updatedBottoms = [...currentState.heroBottoms, newItem];
-        set({ heroBottoms: updatedBottoms, products: updatedProducts, isDraft: true });
-        triggerServerSync({ ...get(), heroBottoms: updatedBottoms, products: updatedProducts }, true);
-      },
-
-      deleteHeroBottom: (id) => {
-        const updated = get().heroBottoms.filter((b) => b.id !== id);
-        set({
-          heroBottoms: updated,
-          isDraft: true,
-        });
-        triggerServerSync({ ...get(), heroBottoms: updated }, true);
-      },
-
-      // Zenin 3D Stack Cards Implementations (Supports product linking & sync)
-      updateStackCard: (id, card) => {
-        const currentState = get();
-        const existingCard = currentState.stackCards.find((c) => c.id === id);
-        if (!existingCard) return;
-
-        const mergedCard: CmsStackCardItem = { ...existingCard, ...card };
-        let updatedProducts = [...currentState.products];
-
-        if (mergedCard.productId) {
-          const matchedProduct = updatedProducts.find((p) => p.id === mergedCard.productId);
-          if (matchedProduct) {
-            const nextTitle = card.title !== undefined ? card.title : matchedProduct.title;
-            const nextImages =
-              card.image !== undefined && card.image
-                ? [card.image, ...matchedProduct.images.slice(1)]
-                : matchedProduct.images;
-            updatedProducts = updatedProducts.map((p) =>
-              p.id === matchedProduct.id ? { ...p, title: nextTitle, images: nextImages } : p
-            );
-            mergedCard.productSlug = matchedProduct.slug;
-            if (!card.link) {
-              mergedCard.link = `/products/${matchedProduct.slug}`;
+      // Reverse-sync linked heroBottoms and stackCards when a catalog Product is updated
+      const updatedHeroBottoms = updatedProduct
+        ? currentState.heroBottoms.map((b) =>
+          b.productId === id
+            ? {
+              ...b,
+              name: updatedProduct!.title,
+              price: `Rs. ${updatedProduct!.price.toLocaleString('en-IN')}`,
+              image: updatedProduct!.images?.[0] || b.image,
+              badge: updatedProduct!.badge || b.badge,
+              productSlug: updatedProduct!.slug,
+              link: `/products/${updatedProduct!.slug}`,
             }
-          }
-        }
+            : b
+        )
+        : currentState.heroBottoms;
 
-        const updated = currentState.stackCards.map((c) => (c.id === id ? mergedCard : c));
-        set({
-          stackCards: updated,
-          products: updatedProducts,
-          isDraft: true,
-        });
-        triggerServerSync({ ...get(), stackCards: updated, products: updatedProducts }, true);
-      },
+      const updatedStackCards = updatedProduct
+        ? currentState.stackCards.map((c) =>
+          c.productId === id
+            ? {
+              ...c,
+              title: updatedProduct!.title,
+              image: updatedProduct!.images?.[0] || c.image,
+              productSlug: updatedProduct!.slug,
+              link: `/products/${updatedProduct!.slug}`,
+            }
+            : c
+        )
+        : currentState.stackCards;
 
-      addStackCard: (card) => {
-        const newCard: CmsStackCardItem = {
-          ...card,
-          id: `s-${Date.now()}`,
-          link: card.productSlug ? `/products/${card.productSlug}` : card.link,
-        };
-        const updated = [...get().stackCards, newCard];
-        set({ stackCards: updated, isDraft: true });
-        triggerServerSync({ ...get(), stackCards: updated }, true);
-      },
-
-      deleteStackCard: (id) => {
-        const updated = get().stackCards.filter((c) => c.id !== id);
-        set({
-          stackCards: updated,
-          isDraft: true,
-        });
-        triggerServerSync({ ...get(), stackCards: updated }, true);
-      },
-
-      // Editorial Banner & Announcement Implementations
-      updateEditorialBanner: (banner) => {
-        const updated = { ...get().editorialBanner, ...banner };
-        set({
-          editorialBanner: updated,
-          isDraft: true,
-        });
-        triggerServerSync({ ...get(), editorialBanner: updated }, true);
-      },
-
-      updateAnnouncement: (announcement) => {
-        const updated = { ...get().announcement, ...announcement };
-        set({
-          announcement: updated,
-          isDraft: true,
-        });
-        triggerServerSync({ ...get(), announcement: updated }, true);
-      },
-
-      updateHeroSlide: (id, slide) => {
-        const updated = get().heroSlides.map((s) => (s.id === id ? { ...s, ...slide } : s));
-        set({ heroSlides: updated, isDraft: true });
-        triggerServerSync({ ...get(), heroSlides: updated }, true);
-      },
-
-      addHeroSlide: (slide) => {
-        const newSlide: CmsHeroSlide = {
-          ...slide,
-          id: `hero-${Date.now()}`,
-          order: get().heroSlides.length + 1,
-        };
-        const updated = [...get().heroSlides, newSlide];
-        set({ heroSlides: updated, isDraft: true });
-        triggerServerSync({ ...get(), heroSlides: updated }, true);
-      },
-
-      deleteHeroSlide: (id) => {
-        const updated = get().heroSlides.filter((s) => s.id !== id);
-        set({ heroSlides: updated, isDraft: true });
-        triggerServerSync({ ...get(), heroSlides: updated }, true);
-      },
-
-      updateCategory: (id, cat) => {
-        const updated = get().categories.map((c) => (c.id === id ? { ...c, ...cat } : c));
-        set({ categories: updated, isDraft: true });
-        triggerServerSync({ ...get(), categories: updated }, true);
-      },
-
-      addCategory: (cat) => {
-        const newCat: CmsCategory = {
-          ...cat,
-          id: `cat-${Date.now()}`,
-          order: get().categories.length + 1,
-        };
-        const updated = [...get().categories, newCat];
-        set({ categories: updated, isDraft: true });
-        triggerServerSync({ ...get(), categories: updated }, true);
-      },
-
-      deleteCategory: (id) => {
-        const updated = get().categories.filter((c) => c.id !== id);
-        set({ categories: updated, isDraft: true });
-        triggerServerSync({ ...get(), categories: updated }, true);
-      },
-
-      reorderCategories: (orderedIds) => {
-        const map = new Map(get().categories.map((c) => [c.id, c]));
-        const reordered = orderedIds
-          .map((id, index) => {
-            const item = map.get(id);
-            return item ? { ...item, order: index + 1 } : null;
-          })
-          .filter(Boolean) as CmsCategory[];
-        set({ categories: reordered, isDraft: true });
-        triggerServerSync({ ...get(), categories: reordered }, true);
-      },
-
-      addProduct: (product) => {
-        const updated = [product, ...get().products];
-        set({ products: updated, isDraft: true });
-        triggerServerSync({ ...get(), products: updated }, true);
-      },
-
-      updateProduct: (id, product) => {
-        const currentState = get();
-        let updatedProduct: Product | undefined;
-        const updatedProducts = currentState.products.map((p) => {
-          if (p.id === id) {
-            updatedProduct = { ...p, ...product };
-            return updatedProduct;
-          }
-          return p;
-        });
-
-        // Reverse-sync linked heroBottoms and stackCards when a catalog Product is updated
-        const updatedHeroBottoms = updatedProduct
-          ? currentState.heroBottoms.map((b) =>
-              b.productId === id
-                ? {
-                    ...b,
-                    name: updatedProduct!.title,
-                    price: `Rs. ${updatedProduct!.price.toLocaleString('en-IN')}`,
-                    image: updatedProduct!.images?.[0] || b.image,
-                    badge: updatedProduct!.badge || b.badge,
-                    productSlug: updatedProduct!.slug,
-                    link: `/products/${updatedProduct!.slug}`,
-                  }
-                : b
-            )
-          : currentState.heroBottoms;
-
-        const updatedStackCards = updatedProduct
-          ? currentState.stackCards.map((c) =>
-              c.productId === id
-                ? {
-                    ...c,
-                    title: updatedProduct!.title,
-                    image: updatedProduct!.images?.[0] || c.image,
-                    productSlug: updatedProduct!.slug,
-                    link: `/products/${updatedProduct!.slug}`,
-                  }
-                : c
-            )
-          : currentState.stackCards;
-
-        set({
+      set({
+        products: updatedProducts,
+        heroBottoms: updatedHeroBottoms,
+        stackCards: updatedStackCards,
+        isDraft: true,
+      });
+      triggerServerSync(
+        {
+          ...get(),
           products: updatedProducts,
           heroBottoms: updatedHeroBottoms,
           stackCards: updatedStackCards,
+        },
+        true
+      );
+    },
+
+      deleteProduct: (id) => {
+        const removed = get().products.find((p) => p.id === id);
+        const updated = get().products.filter((p) => p.id !== id);
+        const updatedDeleted = Array.from(new Set([...(get().deletedProductIds || []), id]));
+        const updatedBottoms = get().heroBottoms.filter(
+          (b) =>
+            b.productId !== id &&
+            (!removed?.slug || (b.productSlug !== removed.slug && b.link !== `/products/${removed.slug}`))
+        );
+        const updatedCards = get().stackCards.map((c) =>
+          c.productId === id || (removed?.slug && c.productSlug === removed.slug)
+            ? { ...c, productId: undefined, productSlug: undefined, link: '/collections' }
+            : c
+        );
+        set({
+          products: updated,
+          deletedProductIds: updatedDeleted,
+          heroBottoms: updatedBottoms,
+          stackCards: updatedCards,
           isDraft: true,
         });
         triggerServerSync(
           {
             ...get(),
-            products: updatedProducts,
-            heroBottoms: updatedHeroBottoms,
-            stackCards: updatedStackCards,
+            products: updated,
+            deletedProductIds: updatedDeleted,
+            heroBottoms: updatedBottoms,
+            stackCards: updatedCards,
           },
           true
         );
       },
 
-      deleteProduct: (id) => {
-        const updated = get().products.filter((p) => p.id !== id);
-        const updatedDeleted = Array.from(new Set([...(get().deletedProductIds || []), id]));
-        set({ products: updated, deletedProductIds: updatedDeleted, isDraft: true });
-        triggerServerSync({ ...get(), products: updated, deletedProductIds: updatedDeleted }, true);
-      },
+    updateBanner: (id, banner) => {
+      const updated = get().banners.map((b) => (b.id === id ? { ...b, ...banner } : b));
+      set({ banners: updated, isDraft: true });
+      triggerServerSync({ ...get(), banners: updated }, true);
+    },
 
-      updateBanner: (id, banner) => {
-        const updated = get().banners.map((b) => (b.id === id ? { ...b, ...banner } : b));
-        set({ banners: updated, isDraft: true });
-        triggerServerSync({ ...get(), banners: updated }, true);
-      },
+    addBanner: (banner) => {
+      const newBanner: CmsBanner = {
+        ...banner,
+        id: `banner-${Date.now()}`,
+        order: get().banners.length + 1,
+      };
+      const updated = [...get().banners, newBanner];
+      set({ banners: updated, isDraft: true });
+      triggerServerSync({ ...get(), banners: updated }, true);
+    },
 
-      addBanner: (banner) => {
-        const newBanner: CmsBanner = {
-          ...banner,
-          id: `banner-${Date.now()}`,
-          order: get().banners.length + 1,
-        };
-        const updated = [...get().banners, newBanner];
-        set({ banners: updated, isDraft: true });
-        triggerServerSync({ ...get(), banners: updated }, true);
-      },
+    deleteBanner: (id) => {
+      const updated = get().banners.filter((b) => b.id !== id);
+      set({ banners: updated, isDraft: true });
+      triggerServerSync({ ...get(), banners: updated }, true);
+    },
 
-      deleteBanner: (id) => {
-        const updated = get().banners.filter((b) => b.id !== id);
-        set({ banners: updated, isDraft: true });
-        triggerServerSync({ ...get(), banners: updated }, true);
-      },
+    updateBrandStory: (story) => {
+      const updated = { ...get().brandStory, ...story };
+      set({ brandStory: updated, isDraft: true });
+      triggerServerSync({ ...get(), brandStory: updated }, true);
+    },
 
-      updateBrandStory: (story) => {
-        const updated = { ...get().brandStory, ...story };
-        set({ brandStory: updated, isDraft: true });
-        triggerServerSync({ ...get(), brandStory: updated }, true);
-      },
+    updateNewsletter: (newsletter) => {
+      const updated = { ...get().newsletter, ...newsletter };
+      set({ newsletter: updated, isDraft: true });
+      triggerServerSync({ ...get(), newsletter: updated }, true);
+    },
 
-      updateNewsletter: (newsletter) => {
-        const updated = { ...get().newsletter, ...newsletter };
-        set({ newsletter: updated, isDraft: true });
-        triggerServerSync({ ...get(), newsletter: updated }, true);
-      },
+    updateSection: (id, sec) => {
+      const updated = get().sections.map((s) => (s.id === id ? { ...s, ...sec } : s));
+      set({ sections: updated, isDraft: true });
+      triggerServerSync({ ...get(), sections: updated }, true);
+    },
 
-      updateSection: (id, sec) => {
-        const updated = get().sections.map((s) => (s.id === id ? { ...s, ...sec } : s));
-        set({ sections: updated, isDraft: true });
-        triggerServerSync({ ...get(), sections: updated }, true);
-      },
+    toggleSection: (id) => {
+      const updated = get().sections.map((s) => (s.id === id ? { ...s, enabled: !s.enabled } : s));
+      set({ sections: updated, isDraft: true });
+      triggerServerSync({ ...get(), sections: updated }, true);
+    },
 
-      toggleSection: (id) => {
-        const updated = get().sections.map((s) => (s.id === id ? { ...s, enabled: !s.enabled } : s));
-        set({ sections: updated, isDraft: true });
-        triggerServerSync({ ...get(), sections: updated }, true);
-      },
+    reorderSections: (newSections) => {
+      set({ sections: newSections, isDraft: true });
+      triggerServerSync({ ...get(), sections: newSections }, true);
+    },
 
-      reorderSections: (newSections) => {
-        set({ sections: newSections, isDraft: true });
-        triggerServerSync({ ...get(), sections: newSections }, true);
-      },
+    updateSettings: (settings) => {
+      const updated = { ...get().settings, ...settings };
+      set({ settings: updated, isDraft: true });
+      triggerServerSync({ ...get(), settings: updated }, true);
+    },
 
-      updateSettings: (settings) => {
-        const updated = { ...get().settings, ...settings };
-        set({ settings: updated, isDraft: true });
-        triggerServerSync({ ...get(), settings: updated }, true);
-      },
+    updateNavigation: (nav) => {
+      set({ navigation: nav, isDraft: true });
+      triggerServerSync({ ...get(), navigation: nav }, true);
+    },
 
-      updateNavigation: (nav) => {
-        set({ navigation: nav, isDraft: true });
-        triggerServerSync({ ...get(), navigation: nav }, true);
-      },
+    addMedia: (media) => {
+      // Prevent duplicate media URLs
+      const existing = get().media.find((m) => m.url === media.url);
+      if (existing) return;
 
-      addMedia: (media) => {
-        // Prevent duplicate media URLs
-        const existing = get().media.find((m) => m.url === media.url);
-        if (existing) return;
+      const newMedia: CmsMediaItem = {
+        ...media,
+        id: `med-${Date.now()}`,
+        uploadedAt: new Date().toISOString().split('T')[0],
+      };
+      // Keep media gallery bounded to 30 items so it doesn't exhaust localStorage quota
+      const updatedMedia = [newMedia, ...get().media].slice(0, 30);
+      set({ media: updatedMedia, isDraft: true });
+      triggerServerSync({ ...get(), media: updatedMedia }, true);
+    },
 
-        const newMedia: CmsMediaItem = {
-          ...media,
-          id: `med-${Date.now()}`,
-          uploadedAt: new Date().toISOString().split('T')[0],
-        };
-        // Keep media gallery bounded to 30 items so it doesn't exhaust localStorage quota
-        const updatedMedia = [newMedia, ...get().media].slice(0, 30);
-        set({ media: updatedMedia, isDraft: true });
-        triggerServerSync({ ...get(), media: updatedMedia }, true);
-      },
+    deleteMedia: (id) => {
+      const updatedMedia = get().media.filter((m) => m.id !== id);
+      set({ media: updatedMedia, isDraft: true });
+      triggerServerSync({ ...get(), media: updatedMedia }, true);
+    },
 
-      deleteMedia: (id) => {
-        const updatedMedia = get().media.filter((m) => m.id !== id);
-        set({ media: updatedMedia, isDraft: true });
-        triggerServerSync({ ...get(), media: updatedMedia }, true);
-      },
-
-      publishChanges: async () => {
-        const publishedAt = new Date().toISOString();
-        set({
+    publishChanges: async () => {
+      const publishedAt = new Date().toISOString();
+      set({
+        isDraft: false,
+        lastPublishedAt: publishedAt,
+      });
+      return await triggerServerSync(
+        {
+          ...get(),
           isDraft: false,
           lastPublishedAt: publishedAt,
-        });
-        return await triggerServerSync(
-          {
-            ...get(),
-            isDraft: false,
-            lastPublishedAt: publishedAt,
-            deletedProductIds: get().deletedProductIds || [],
-          },
-          true
-        );
-      },
+          deletedProductIds: get().deletedProductIds || [],
+        },
+        true
+      );
+    },
 
-      resetToDefaults: async () => {
-        const defaultState = {
-          heroSlides: INITIAL_HERO_SLIDES,
-          categories: INITIAL_CATEGORIES,
-          products: get().products,
-          banners: INITIAL_BANNERS,
-          brandStory: INITIAL_BRAND_STORY,
-          newsletter: INITIAL_NEWSLETTER,
-          sections: INITIAL_SECTIONS,
-          settings: INITIAL_SETTINGS,
-          navigation: INITIAL_NAVIGATION,
-          media: INITIAL_MEDIA,
-          heroBottoms: INITIAL_HERO_BOTTOMS,
-          stackCards: INITIAL_STACK_ITEMS,
-          editorialBanner: INITIAL_EDITORIAL_BANNER,
-          announcement: INITIAL_ANNOUNCEMENT,
-          isDraft: false,
-          lastPublishedAt: new Date().toISOString(),
-        };
-        set(defaultState);
-        return await triggerServerSync(defaultState, true);
-      },
+    resetToDefaults: async () => {
+      const defaultState = {
+        heroSlides: INITIAL_HERO_SLIDES,
+        categories: INITIAL_CATEGORIES,
+        products: get().products,
+        banners: INITIAL_BANNERS,
+        brandStory: INITIAL_BRAND_STORY,
+        newsletter: INITIAL_NEWSLETTER,
+        sections: INITIAL_SECTIONS,
+        settings: INITIAL_SETTINGS,
+        navigation: INITIAL_NAVIGATION,
+        media: INITIAL_MEDIA,
+        heroBottoms: INITIAL_HERO_BOTTOMS,
+        stackCards: INITIAL_STACK_ITEMS,
+        editorialBanner: INITIAL_EDITORIAL_BANNER,
+        announcement: INITIAL_ANNOUNCEMENT,
+        isDraft: false,
+        lastPublishedAt: new Date().toISOString(),
+      };
+      set(defaultState);
+      return await triggerServerSync(defaultState, true);
+    },
 
-      syncFromServer: async (force = false) => {
-        if (typeof window === 'undefined' || !window.location?.origin) return;
-        if (!force && hasClientSyncedFromServer) return;
+    syncFromServer: async (force = false) => {
+      if (typeof window === 'undefined' || !window.location?.origin) return;
+      if (!force && hasClientSyncedFromServer) return;
 
-        try {
-          const res = await fetch('/api/cms?t=' + Date.now(), { credentials: 'include', cache: 'no-store' });
-          if (res.ok) {
-            const json = await res.json();
-            if (json.success && json.data) {
-              hasClientSyncedFromServer = true;
-              const serverData = json.data;
-              const current = get();
+      try {
+        const res = await fetch('/api/cms?t=' + Date.now(), { credentials: 'include', cache: 'no-store' });
+        if (res.ok) {
+          const json = await res.json();
+          if (json.success && json.data) {
+            hasClientSyncedFromServer = true;
+            const serverData = json.data;
+            const current = get();
 
-              const deletedSet = new Set([
-                ...(serverData.deletedProductIds || []),
-                ...(current.deletedProductIds || []),
-              ]);
+            const deletedSet = new Set([
+              ...(serverData.deletedProductIds || []),
+              ...(current.deletedProductIds || []),
+            ]);
 
-              // Defensive product merge: ALWAYS preserve custom drops, but strictly EXCLUDE any deleted products
-              const productMap = new Map<string, Product>();
-              if (Array.isArray(serverData.products)) {
-                for (const p of serverData.products) {
-                  if (p?.id && !deletedSet.has(p.id)) {
+            // Defensive product merge: ALWAYS preserve custom drops, but strictly EXCLUDE any deleted products
+            const productMap = new Map<string, Product>();
+            if (Array.isArray(serverData.products)) {
+              for (const p of serverData.products) {
+                if (p?.id && !deletedSet.has(p.id)) {
+                  productMap.set(p.id, p);
+                }
+              }
+            }
+            // Also ensure any non-deleted custom drops in client memory are preserved
+            if (Array.isArray(current.products)) {
+              for (const p of current.products) {
+                if (p?.id && !deletedSet.has(p.id) && (!p.id.startsWith('zn-') || p.id.startsWith('as-'))) {
+                  if (!productMap.has(p.id)) {
                     productMap.set(p.id, p);
                   }
                 }
               }
-              // Also ensure any non-deleted custom drops in client memory are preserved
-              if (Array.isArray(current.products)) {
-                for (const p of current.products) {
-                  if (p?.id && !deletedSet.has(p.id) && (!p.id.startsWith('zn-') || p.id.startsWith('as-'))) {
-                    if (!productMap.has(p.id)) {
-                      productMap.set(p.id, p);
-                    }
-                  }
-                }
-              }
-              const customDrops: Product[] = [];
-              const baseDrops: Product[] = [];
-              for (const p of productMap.values()) {
-                if (!deletedSet.has(p.id)) {
-                  if (!p.id.startsWith('zn-') || p.id.startsWith('as-')) {
-                    customDrops.push(p);
-                  } else {
-                    baseDrops.push(p);
-                  }
-                }
-              }
-              const serverProducts = productMap.size > 0 ? [...customDrops, ...baseDrops] : current.products.filter(p => !deletedSet.has(p.id));
-
-              const serverHeroBottoms =
-                Array.isArray(serverData.heroBottoms) && serverData.heroBottoms.length > 0
-                  ? serverData.heroBottoms
-                  : current.heroBottoms;
-
-              // Check if server data actually differs from current state.
-              // If identical, do NOT call set() to prevent spurious re-renders of the storefront.
-              const isIdentical =
-                JSON.stringify(current.products) === JSON.stringify(serverProducts) &&
-                JSON.stringify(current.heroBottoms) === JSON.stringify(serverHeroBottoms) &&
-                JSON.stringify(current.stackCards) === JSON.stringify(serverData.stackCards || current.stackCards) &&
-                JSON.stringify(current.editorialBanner) === JSON.stringify(serverData.editorialBanner || current.editorialBanner) &&
-                JSON.stringify(current.announcement) === JSON.stringify(serverData.announcement || current.announcement) &&
-                JSON.stringify(current.settings) === JSON.stringify(serverData.settings || current.settings);
-
-              if (isIdentical) return;
-
-              set((prev) => ({
-                ...prev,
-                heroSlides: serverData.heroSlides || prev.heroSlides,
-                categories: serverData.categories || prev.categories,
-                products: serverProducts,
-                banners: serverData.banners || prev.banners,
-                brandStory: serverData.brandStory || prev.brandStory,
-                newsletter: serverData.newsletter || prev.newsletter,
-                sections: serverData.sections || prev.sections,
-                settings: serverData.settings || prev.settings,
-                navigation: serverData.navigation || prev.navigation,
-                media: serverData.media || prev.media,
-                heroBottoms: serverHeroBottoms,
-                stackCards: serverData.stackCards || prev.stackCards,
-                editorialBanner: serverData.editorialBanner || prev.editorialBanner,
-                announcement: serverData.announcement || prev.announcement,
-                deletedProductIds: Array.from(deletedSet),
-                lastPublishedAt: serverData.lastPublishedAt || prev.lastPublishedAt,
-                isDraft: false,
-              }));
             }
+            const customDrops: Product[] = [];
+            const baseDrops: Product[] = [];
+            for (const p of productMap.values()) {
+              if (!deletedSet.has(p.id)) {
+                if (!p.id.startsWith('zn-') || p.id.startsWith('as-')) {
+                  customDrops.push(p);
+                } else {
+                  baseDrops.push(p);
+                }
+              }
+            }
+            const serverProducts = productMap.size > 0 ? [...customDrops, ...baseDrops] : current.products.filter(p => !deletedSet.has(p.id));
+
+            const serverHeroBottoms =
+              Array.isArray(serverData.heroBottoms) && serverData.heroBottoms.length > 0
+                ? serverData.heroBottoms
+                : current.heroBottoms;
+
+            // Check if server data actually differs from current state.
+            // If identical, do NOT call set() to prevent spurious re-renders of the storefront.
+            const isIdentical =
+              JSON.stringify(current.products) === JSON.stringify(serverProducts) &&
+              JSON.stringify(current.heroBottoms) === JSON.stringify(serverHeroBottoms) &&
+              JSON.stringify(current.stackCards) === JSON.stringify(serverData.stackCards || current.stackCards) &&
+              JSON.stringify(current.editorialBanner) === JSON.stringify(serverData.editorialBanner || current.editorialBanner) &&
+              JSON.stringify(current.announcement) === JSON.stringify(serverData.announcement || current.announcement) &&
+              JSON.stringify(current.settings) === JSON.stringify(serverData.settings || current.settings);
+
+            if (isIdentical) return;
+
+            set((prev) => ({
+              ...prev,
+              heroSlides: serverData.heroSlides || prev.heroSlides,
+              categories: serverData.categories || prev.categories,
+              products: serverProducts,
+              banners: serverData.banners || prev.banners,
+              brandStory: serverData.brandStory || prev.brandStory,
+              newsletter: serverData.newsletter || prev.newsletter,
+              sections: serverData.sections || prev.sections,
+              settings: serverData.settings || prev.settings,
+              navigation: serverData.navigation || prev.navigation,
+              media: serverData.media || prev.media,
+              heroBottoms: serverHeroBottoms,
+              stackCards: serverData.stackCards || prev.stackCards,
+              editorialBanner: serverData.editorialBanner || prev.editorialBanner,
+              announcement: serverData.announcement || prev.announcement,
+              deletedProductIds: Array.from(deletedSet),
+              lastPublishedAt: serverData.lastPublishedAt || prev.lastPublishedAt,
+              isDraft: false,
+            }));
           }
-        } catch (err) {
-          console.warn('[CMS Store] Background sync with server skipped:', err);
         }
-      },
-    }));
+      } catch (err) {
+        console.warn('[CMS Store] Background sync with server skipped:', err);
+      }
+    },
+  }));
 
 type CmsStoreType = ReturnType<typeof createCmsStore>;
 

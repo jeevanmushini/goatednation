@@ -30,8 +30,11 @@ export function getDb(): SqlClient | null {
 
   if (!globalForPg.__GLOBAL_PG_SQL__) {
     const caCert = process.env.DATABASE_CA_CERT?.replace(/\\n/g, '\n');
+    const isLocalDb = dbUrl.includes('localhost') || dbUrl.includes('127.0.0.1');
     const sslConfig = caCert
       ? { ca: caCert, rejectUnauthorized: true }
+      : isLocalDb
+      ? false
       : ('require' as const);
 
     globalForPg.__GLOBAL_PG_SQL__ = postgres(dbUrl, {
@@ -56,9 +59,9 @@ export async function initDatabaseSchema(): Promise<boolean> {
   if (initPromise) return initPromise;
 
   initPromise = (async () => {
-  try {
-    // 1. CMS State Table
-    await sql`
+    try {
+      // 1. CMS State Table
+      await sql`
       CREATE TABLE IF NOT EXISTS app_cms_state (
         key TEXT PRIMARY KEY,
         data JSONB NOT NULL,
@@ -66,8 +69,8 @@ export async function initDatabaseSchema(): Promise<boolean> {
       );
     `;
 
-    // 2. Users Table
-    await sql`
+      // 2. Users Table
+      await sql`
       CREATE TABLE IF NOT EXISTS app_users (
         id TEXT PRIMARY KEY,
         name TEXT NOT NULL,
@@ -81,8 +84,8 @@ export async function initDatabaseSchema(): Promise<boolean> {
       );
     `;
 
-    // 3. Shipping Orders Table
-    await sql`
+      // 3. Shipping Orders Table
+      await sql`
       CREATE TABLE IF NOT EXISTS app_shipping_orders (
         order_id TEXT PRIMARY KEY,
         tracking_data JSONB NOT NULL,
@@ -90,8 +93,8 @@ export async function initDatabaseSchema(): Promise<boolean> {
       );
     `;
 
-    // 4. Production Orders Table (PROD-04)
-    await sql`
+      // 4. Production Orders Table (PROD-04)
+      await sql`
       CREATE TABLE IF NOT EXISTS app_orders (
         id TEXT PRIMARY KEY,
         user_email TEXT,
@@ -109,8 +112,8 @@ export async function initDatabaseSchema(): Promise<boolean> {
       );
     `;
 
-    // 5. System & Integration Settings Table (BUG-07)
-    await sql`
+      // 5. System & Integration Settings Table (BUG-07)
+      await sql`
       CREATE TABLE IF NOT EXISTS app_settings (
         key TEXT PRIMARY KEY,
         value TEXT NOT NULL,
@@ -118,8 +121,8 @@ export async function initDatabaseSchema(): Promise<boolean> {
       );
     `;
 
-    // 6. Product Reviews Table
-    await sql`
+      // 6. Product Reviews Table
+      await sql`
       CREATE TABLE IF NOT EXISTS app_reviews (
         id TEXT PRIMARY KEY,
         product_id TEXT NOT NULL,
@@ -134,8 +137,8 @@ export async function initDatabaseSchema(): Promise<boolean> {
       );
     `;
 
-    // 7. Dedicated Products Table
-    await sql`
+      // 7. Dedicated Products Table
+      await sql`
       CREATE TABLE IF NOT EXISTS app_products (
         id TEXT PRIMARY KEY,
         slug TEXT UNIQUE NOT NULL,
@@ -162,12 +165,12 @@ export async function initDatabaseSchema(): Promise<boolean> {
       );
     `;
 
-    await sql`CREATE INDEX IF NOT EXISTS idx_products_category ON app_products(category);`;
-    await sql`CREATE INDEX IF NOT EXISTS idx_products_slug ON app_products(slug);`;
-    await sql`CREATE INDEX IF NOT EXISTS idx_products_is_new_drop ON app_products(is_new_drop);`;
+      await sql`CREATE INDEX IF NOT EXISTS idx_products_category ON app_products(category);`;
+      await sql`CREATE INDEX IF NOT EXISTS idx_products_slug ON app_products(slug);`;
+      await sql`CREATE INDEX IF NOT EXISTS idx_products_is_new_drop ON app_products(is_new_drop);`;
 
-    // 8. Password Reset OTP Table
-    await sql`
+      // 8. Password Reset OTP Table
+      await sql`
       CREATE TABLE IF NOT EXISTS app_password_resets (
         id TEXT PRIMARY KEY,
         email TEXT NOT NULL,
@@ -179,10 +182,10 @@ export async function initDatabaseSchema(): Promise<boolean> {
       );
     `;
 
-    await sql`CREATE INDEX IF NOT EXISTS idx_pwd_resets_email ON app_password_resets(email);`;
+      await sql`CREATE INDEX IF NOT EXISTS idx_pwd_resets_email ON app_password_resets(email);`;
 
-    // 9. Customer Support Tickets Table
-    await sql`
+      // 9. Customer Support Tickets Table
+      await sql`
       CREATE TABLE IF NOT EXISTS app_tickets (
         id TEXT PRIMARY KEY,
         ticket_number TEXT UNIQUE NOT NULL,
@@ -208,13 +211,13 @@ export async function initDatabaseSchema(): Promise<boolean> {
       );
     `;
 
-    await sql`CREATE INDEX IF NOT EXISTS idx_tickets_email ON app_tickets(customer_email);`;
-    await sql`CREATE INDEX IF NOT EXISTS idx_tickets_status ON app_tickets(status);`;
-    await sql`CREATE INDEX IF NOT EXISTS idx_tickets_priority ON app_tickets(priority);`;
-    await sql`CREATE INDEX IF NOT EXISTS idx_tickets_order_id ON app_tickets(order_id);`;
+      await sql`CREATE INDEX IF NOT EXISTS idx_tickets_email ON app_tickets(customer_email);`;
+      await sql`CREATE INDEX IF NOT EXISTS idx_tickets_status ON app_tickets(status);`;
+      await sql`CREATE INDEX IF NOT EXISTS idx_tickets_priority ON app_tickets(priority);`;
+      await sql`CREATE INDEX IF NOT EXISTS idx_tickets_order_id ON app_tickets(order_id);`;
 
-    // 10. Threaded Ticket Messages Table
-    await sql`
+      // 10. Threaded Ticket Messages Table
+      await sql`
       CREATE TABLE IF NOT EXISTS app_ticket_messages (
         id TEXT PRIMARY KEY,
         ticket_id TEXT NOT NULL REFERENCES app_tickets(id) ON DELETE CASCADE,
@@ -228,10 +231,10 @@ export async function initDatabaseSchema(): Promise<boolean> {
       );
     `;
 
-    await sql`CREATE INDEX IF NOT EXISTS idx_ticket_messages_ticket_id ON app_ticket_messages(ticket_id);`;
+      await sql`CREATE INDEX IF NOT EXISTS idx_ticket_messages_ticket_id ON app_ticket_messages(ticket_id);`;
 
-    // 11. Delivery, Review, Shipping Metadata & Discount Columns on Orders & Users
-    await sql`
+      // 11. Delivery, Review, Shipping Metadata & Discount Columns on Orders & Users
+      await sql`
       ALTER TABLE app_orders 
       ADD COLUMN IF NOT EXISTS delivered_at TIMESTAMP WITH TIME ZONE,
       ADD COLUMN IF NOT EXISTS review_email_sent BOOLEAN DEFAULT FALSE,
@@ -247,22 +250,24 @@ export async function initDatabaseSchema(): Promise<boolean> {
       ADD COLUMN IF NOT EXISTS tracking_synced_at TIMESTAMP WITH TIME ZONE,
       ADD COLUMN IF NOT EXISTS last_shipping_error TEXT,
       ADD COLUMN IF NOT EXISTS coupon_counted BOOLEAN DEFAULT FALSE,
+      ADD COLUMN IF NOT EXISTS stock_restored BOOLEAN DEFAULT FALSE,
+      ADD COLUMN IF NOT EXISTS coupon_restored BOOLEAN DEFAULT FALSE,
       ADD COLUMN IF NOT EXISTS refund_id TEXT,
       ADD COLUMN IF NOT EXISTS refund_amount NUMERIC(10, 2) DEFAULT 0,
       ADD COLUMN IF NOT EXISTS refund_status TEXT,
       ADD COLUMN IF NOT EXISTS updated_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP;
     `;
-    await sql`
+      await sql`
       ALTER TABLE app_orders
       ALTER COLUMN total_amount TYPE NUMERIC(10, 2);
-    `.catch(() => {});
-    await sql`
+    `.catch(() => { });
+      await sql`
       ALTER TABLE app_users
       ADD COLUMN IF NOT EXISTS notification_prefs JSONB DEFAULT '{"orderUpdates":true,"newDrops":true,"promotions":false}'::jsonb;
     `;
 
-    // 12. Abandoned Checkouts Table
-    await sql`
+      // 12. Abandoned Checkouts Table
+      await sql`
       CREATE TABLE IF NOT EXISTS app_abandoned_checkouts (
         id TEXT PRIMARY KEY,
         email TEXT NOT NULL,
@@ -276,14 +281,14 @@ export async function initDatabaseSchema(): Promise<boolean> {
         updated_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP
       );
     `;
-    await sql`
+      await sql`
       ALTER TABLE app_abandoned_checkouts
       ADD COLUMN IF NOT EXISTS recovery_email_sent BOOLEAN DEFAULT FALSE,
       ADD COLUMN IF NOT EXISTS recovered BOOLEAN DEFAULT FALSE;
-    `.catch(() => {});
+    `.catch(() => { });
 
-    // 13. Discount Coupons Table (CPN-02)
-    await sql`
+      // 13. Discount Coupons Table (CPN-02)
+      await sql`
       CREATE TABLE IF NOT EXISTS app_coupons (
         id TEXT PRIMARY KEY,
         code TEXT UNIQUE NOT NULL,
@@ -300,8 +305,8 @@ export async function initDatabaseSchema(): Promise<boolean> {
       );
     `;
 
-    // Seed default coupons idempotently
-    await sql`
+      // Seed default coupons idempotently
+      await sql`
       INSERT INTO app_coupons (id, code, discount_type, discount_value, min_order_amount, is_active, description)
       VALUES
         ('cpn_welcome10', 'WELCOME10', 'PERCENT', 10, 0, TRUE, '10% off your first Syndicate drop'),
@@ -310,8 +315,8 @@ export async function initDatabaseSchema(): Promise<boolean> {
       ON CONFLICT (code) DO NOTHING;
     `;
 
-    // 14. Newsletter Subscribers Table
-    await sql`
+      // 14. Newsletter Subscribers Table
+      await sql`
       CREATE TABLE IF NOT EXISTS app_newsletter_subscribers (
         id TEXT PRIMARY KEY,
         email TEXT UNIQUE NOT NULL,
@@ -319,29 +324,29 @@ export async function initDatabaseSchema(): Promise<boolean> {
       );
     `;
 
-    // 15. Secondary & Functional Indexes
-    await sql`CREATE INDEX IF NOT EXISTS idx_abandoned_email ON app_abandoned_checkouts(email);`;
-    await sql`CREATE INDEX IF NOT EXISTS idx_abandoned_email_lower ON app_abandoned_checkouts(LOWER(email));`;
-    await sql`CREATE INDEX IF NOT EXISTS idx_abandoned_sent ON app_abandoned_checkouts(recovery_email_sent);`;
-    await sql`CREATE INDEX IF NOT EXISTS idx_orders_razorpay_order_id ON app_orders(razorpay_order_id);`;
-    await sql`CREATE INDEX IF NOT EXISTS idx_orders_awb_code ON app_orders(awb_code);`;
-    await sql`CREATE INDEX IF NOT EXISTS idx_orders_shiprocket_order_id ON app_orders(shiprocket_order_id);`;
-    await sql`CREATE INDEX IF NOT EXISTS idx_orders_user_email_lower ON app_orders(LOWER(user_email));`;
-    await sql`CREATE INDEX IF NOT EXISTS idx_orders_review_nudge ON app_orders(status, delivered_at, review_email_sent);`;
-    await sql`CREATE INDEX IF NOT EXISTS idx_reviews_product_id ON app_reviews(product_id);`;
-    await sql`CREATE INDEX IF NOT EXISTS idx_products_is_active ON app_products(is_active);`;
-    await sql`CREATE INDEX IF NOT EXISTS idx_users_email_lower ON app_users(LOWER(email));`;
-    await sql`CREATE INDEX IF NOT EXISTS idx_pwd_resets_email_lower ON app_password_resets(LOWER(email));`;
-    await sql`CREATE INDEX IF NOT EXISTS idx_tickets_email_lower ON app_tickets(LOWER(customer_email));`;
+      // 15. Secondary & Functional Indexes
+      await sql`CREATE INDEX IF NOT EXISTS idx_abandoned_email ON app_abandoned_checkouts(email);`;
+      await sql`CREATE INDEX IF NOT EXISTS idx_abandoned_email_lower ON app_abandoned_checkouts(LOWER(email));`;
+      await sql`CREATE INDEX IF NOT EXISTS idx_abandoned_sent ON app_abandoned_checkouts(recovery_email_sent);`;
+      await sql`CREATE INDEX IF NOT EXISTS idx_orders_razorpay_order_id ON app_orders(razorpay_order_id);`;
+      await sql`CREATE INDEX IF NOT EXISTS idx_orders_awb_code ON app_orders(awb_code);`;
+      await sql`CREATE INDEX IF NOT EXISTS idx_orders_shiprocket_order_id ON app_orders(shiprocket_order_id);`;
+      await sql`CREATE INDEX IF NOT EXISTS idx_orders_user_email_lower ON app_orders(LOWER(user_email));`;
+      await sql`CREATE INDEX IF NOT EXISTS idx_orders_review_nudge ON app_orders(status, delivered_at, review_email_sent);`;
+      await sql`CREATE INDEX IF NOT EXISTS idx_reviews_product_id ON app_reviews(product_id);`;
+      await sql`CREATE INDEX IF NOT EXISTS idx_products_is_active ON app_products(is_active);`;
+      await sql`CREATE INDEX IF NOT EXISTS idx_users_email_lower ON app_users(LOWER(email));`;
+      await sql`CREATE INDEX IF NOT EXISTS idx_pwd_resets_email_lower ON app_password_resets(LOWER(email));`;
+      await sql`CREATE INDEX IF NOT EXISTS idx_tickets_email_lower ON app_tickets(LOWER(customer_email));`;
 
-    schemaInitialized = true;
-    return true;
-  } catch (error) {
-    console.error('[Neon Postgres] Schema initialization error:', error);
-    return false;
-  } finally {
-    initPromise = null;
-  }
+      schemaInitialized = true;
+      return true;
+    } catch (error) {
+      console.error('[Neon Postgres] Schema initialization error:', error);
+      return false;
+    } finally {
+      initPromise = null;
+    }
   })();
 
   return initPromise;
@@ -574,8 +579,8 @@ export async function saveOrderToNeon(order: {
   ]);
   const nextLocalStatus =
     existingLocal?.status &&
-    PROTECTED_POST_PAID.has(existingLocal.status.toUpperCase()) &&
-    (order.status === 'PENDING' || order.status === 'PAID')
+      PROTECTED_POST_PAID.has(existingLocal.status.toUpperCase()) &&
+      (order.status === 'PENDING' || order.status === 'PAID')
       ? existingLocal.status
       : order.status || existingLocal?.status || 'PENDING';
 
@@ -624,8 +629,6 @@ export async function saveOrderToNeon(order: {
     const hasDiscountAmount = order.discountAmount !== undefined;
     const hasShippingCharge = order.shippingCharge !== undefined;
     const hasPackageWeight = order.packageWeight !== undefined;
-    const hasItems = incomingItems.length > 0;
-    const hasAddress = Object.keys(incomingAddr).length > 0;
     await sql`
       INSERT INTO app_orders (
         id, user_email, razorpay_order_id, razorpay_payment_id,
@@ -687,8 +690,8 @@ export async function saveOrderToNeon(order: {
         refund_id = COALESCE(NULLIF(EXCLUDED.refund_id, ''), app_orders.refund_id),
         refund_amount = CASE WHEN EXCLUDED.refund_amount > 0 THEN EXCLUDED.refund_amount ELSE app_orders.refund_amount END,
         refund_status = COALESCE(NULLIF(EXCLUDED.refund_status, ''), app_orders.refund_status),
-        items = CASE WHEN ${hasItems} THEN EXCLUDED.items ELSE app_orders.items END,
-        shipping_address = CASE WHEN ${hasAddress} THEN EXCLUDED.shipping_address ELSE app_orders.shipping_address END,
+        items = CASE WHEN jsonb_array_length(EXCLUDED.items) > 0 THEN EXCLUDED.items ELSE app_orders.items END,
+        shipping_address = CASE WHEN EXCLUDED.shipping_address <> '{}'::jsonb THEN EXCLUDED.shipping_address ELSE app_orders.shipping_address END,
         total_amount = CASE WHEN ${hasTotalAmount} THEN EXCLUDED.total_amount ELSE app_orders.total_amount END,
         discount_amount = CASE WHEN ${hasDiscountAmount} THEN EXCLUDED.discount_amount ELSE app_orders.discount_amount END,
         coupon_code = COALESCE(NULLIF(EXCLUDED.coupon_code, ''), app_orders.coupon_code),
@@ -780,7 +783,7 @@ export async function claimOrderCancelling(orderId: string): Promise<string | nu
  */
 export async function claimOrderCouponCounted(orderId: string): Promise<boolean> {
   const sql = getDb();
-  if (!sql) return true;
+  if (!sql) return false;
   try {
     if (!schemaInitialized) await initDatabaseSchema();
     const rows = await sql`
@@ -792,6 +795,61 @@ export async function claimOrderCouponCounted(orderId: string): Promise<boolean>
     return Boolean(rows && rows.length > 0);
   } catch {
     return false;
+  }
+}
+
+export async function claimOrderStockRestored(orderId: string): Promise<boolean> {
+  const sql = getDb();
+  if (!sql) return false;
+  try {
+    if (!schemaInitialized) await initDatabaseSchema();
+    const rows = await sql`
+      UPDATE app_orders
+      SET stock_restored = TRUE
+      WHERE id = ${orderId} AND (stock_restored IS FALSE OR stock_restored IS NULL)
+      RETURNING id;
+    `;
+    return Boolean(rows && rows.length > 0);
+  } catch {
+    return false;
+  }
+}
+
+export async function claimOrderCouponRestored(orderId: string): Promise<boolean> {
+  const sql = getDb();
+  if (!sql) return false;
+  try {
+    if (!schemaInitialized) await initDatabaseSchema();
+    const rows = await sql`
+      UPDATE app_orders
+      SET coupon_restored = TRUE
+      WHERE id = ${orderId} AND (coupon_restored IS FALSE OR coupon_restored IS NULL)
+      RETURNING id;
+    `;
+    return Boolean(rows && rows.length > 0);
+  } catch {
+    return false;
+  }
+}
+
+export async function decrementCouponUsageInNeon(rawCode: string): Promise<void> {
+  const code = rawCode.trim().toUpperCase();
+  if (!code) return;
+  const local = localCoupons.get(code);
+  if (local && local.usedCount > 0) local.usedCount -= 1;
+
+  const sql = getDb();
+  if (!sql) return;
+
+  try {
+    if (!schemaInitialized) await initDatabaseSchema();
+    await sql`
+      UPDATE app_coupons
+      SET used_count = GREATEST(0, used_count - 1)
+      WHERE UPPER(code) = ${code};
+    `;
+  } catch (error) {
+    console.error(`[Neon Postgres] Error decrementing coupon usage for ${code}:`, error);
   }
 }
 
@@ -1415,6 +1473,9 @@ export async function getOrderByIdFromNeon(
   totalAmount?: number;
   discountAmount?: number;
   couponCode?: string;
+  refundId?: string;
+  refundAmount?: number;
+  refundStatus?: string;
   deliveredAt?: string;
   createdAt?: string;
 } | null> {
@@ -1457,6 +1518,9 @@ export async function getOrderByIdFromNeon(
         total_amount as "totalAmount",
         discount_amount as "discountAmount",
         coupon_code as "couponCode",
+        refund_id as "refundId",
+        refund_amount as "refundAmount",
+        refund_status as "refundStatus",
         delivered_at as "deliveredAt",
         created_at as "createdAt"
       FROM app_orders
@@ -1491,6 +1555,9 @@ export async function getOrderByIdFromNeon(
         totalAmount: Number(r.totalAmount || 0),
         discountAmount: Number(r.discountAmount || 0),
         couponCode: r.couponCode ? String(r.couponCode) : undefined,
+        refundId: r.refundId ? String(r.refundId) : undefined,
+        refundAmount: Number(r.refundAmount || 0),
+        refundStatus: r.refundStatus ? String(r.refundStatus) : undefined,
         deliveredAt: r.deliveredAt ? new Date(r.deliveredAt as string).toISOString() : undefined,
         createdAt: r.createdAt ? new Date(r.createdAt as string).toISOString() : undefined,
       };
@@ -1524,6 +1591,9 @@ export interface AdminOrderRecord {
   totalAmount: number;
   discountAmount: number;
   couponCode?: string;
+  refundId?: string;
+  refundAmount?: number;
+  refundStatus?: string;
   deliveredAt?: string;
   reviewEmailSent?: boolean;
   createdAt: string;
@@ -1538,7 +1608,17 @@ function isOrderPaymentSettled(order: {
   shippingAddress?: Record<string, unknown>;
 }): boolean {
   const statusUpper = String(order.status || 'PENDING').toUpperCase();
-  if (['CANCELLED', 'REFUNDED', 'PENDING', 'RTO'].includes(statusUpper)) {
+  if (
+    [
+      'CANCELLED',
+      'CANCELLING',
+      'REFUNDED',
+      'REFUND_INITIATED',
+      'PENDING',
+      'PAYMENT_FAILED',
+      'RTO',
+    ].includes(statusUpper)
+  ) {
     return false;
   }
 
@@ -1549,10 +1629,19 @@ function isOrderPaymentSettled(order: {
   const paymentMethod = String(order.shippingAddress?.paymentMethod || '').toUpperCase();
   // COD orders only count as paid & gross revenue once delivered (cash collected)
   if (paymentMethod === 'COD') {
-    return statusUpper === 'DELIVERED' || statusUpper === 'RETURN_REQUESTED';
+    return (
+      statusUpper === 'DELIVERED' ||
+      statusUpper === 'RETURN_REQUESTED' ||
+      statusUpper === 'PARTIALLY_REFUNDED'
+    );
   }
 
-  return statusUpper === 'PAID' || statusUpper === 'DELIVERED' || statusUpper === 'RETURN_REQUESTED';
+  return (
+    statusUpper === 'PAID' ||
+    statusUpper === 'DELIVERED' ||
+    statusUpper === 'RETURN_REQUESTED' ||
+    statusUpper === 'PARTIALLY_REFUNDED'
+  );
 }
 
 export async function getAllOrdersFromNeon(options?: {
@@ -1583,6 +1672,7 @@ export async function getAllOrdersFromNeon(options?: {
       razorpayPaymentId?: string;
       shippingAddress?: Record<string, unknown>;
       totalAmount?: number;
+      refundAmount?: number;
     }>
   ) => {
     let paidOrders = 0;
@@ -1593,8 +1683,10 @@ export async function getAllOrdersFromNeon(options?: {
       const st = String(o.status || 'PENDING').toUpperCase();
       if (isOrderPaymentSettled(o)) {
         paidOrders++;
-        totalRevenue += Number(o.totalAmount || 0);
-      } else if (!['CANCELLED', 'REFUNDED', 'RTO'].includes(st)) {
+        totalRevenue += Math.max(0, Number(o.totalAmount || 0) - Number(o.refundAmount || 0));
+      } else if (
+        !['CANCELLED', 'CANCELLING', 'REFUNDED', 'REFUND_INITIATED', 'RTO', 'PAYMENT_FAILED'].includes(st)
+      ) {
         pendingOrders++;
       }
     }
@@ -1658,6 +1750,9 @@ export async function getAllOrdersFromNeon(options?: {
         total_amount as "totalAmount",
         discount_amount as "discountAmount",
         coupon_code as "couponCode",
+        refund_id as "refundId",
+        refund_amount as "refundAmount",
+        refund_status as "refundStatus",
         delivered_at as "deliveredAt",
         created_at as "createdAt"
       FROM app_orders
@@ -1692,47 +1787,47 @@ export async function getAllOrdersFromNeon(options?: {
       SELECT
         COUNT(*)::int as "totalOrders",
         COUNT(*) FILTER (WHERE
-          UPPER(COALESCE(status, 'PENDING')) NOT IN ('CANCELLED', 'REFUNDED', 'PENDING', 'RTO')
+          UPPER(COALESCE(status, 'PENDING')) NOT IN ('CANCELLED', 'CANCELLING', 'REFUNDED', 'REFUND_INITIATED', 'PENDING', 'PAYMENT_FAILED', 'RTO')
           AND (
             NULLIF(TRIM(COALESCE(razorpay_payment_id, '')), '') IS NOT NULL
             OR (
               UPPER(COALESCE(shipping_address->>'paymentMethod', '')) = 'COD'
-              AND UPPER(COALESCE(status, 'PENDING')) IN ('DELIVERED', 'RETURN_REQUESTED')
+              AND UPPER(COALESCE(status, 'PENDING')) IN ('DELIVERED', 'RETURN_REQUESTED', 'PARTIALLY_REFUNDED')
             )
             OR (
               UPPER(COALESCE(shipping_address->>'paymentMethod', '')) <> 'COD'
-              AND UPPER(COALESCE(status, 'PENDING')) IN ('PAID', 'DELIVERED', 'RETURN_REQUESTED')
+              AND UPPER(COALESCE(status, 'PENDING')) IN ('PAID', 'DELIVERED', 'RETURN_REQUESTED', 'PARTIALLY_REFUNDED')
             )
           )
         )::int as "paidOrders",
         COUNT(*) FILTER (WHERE
-          UPPER(COALESCE(status, 'PENDING')) NOT IN ('CANCELLED', 'REFUNDED', 'RTO')
+          UPPER(COALESCE(status, 'PENDING')) NOT IN ('CANCELLED', 'CANCELLING', 'REFUNDED', 'REFUND_INITIATED', 'PAYMENT_FAILED', 'RTO')
           AND NOT (
-            UPPER(COALESCE(status, 'PENDING')) NOT IN ('CANCELLED', 'REFUNDED', 'PENDING', 'RTO')
+            UPPER(COALESCE(status, 'PENDING')) NOT IN ('CANCELLED', 'CANCELLING', 'REFUNDED', 'REFUND_INITIATED', 'PENDING', 'PAYMENT_FAILED', 'RTO')
             AND (
               NULLIF(TRIM(COALESCE(razorpay_payment_id, '')), '') IS NOT NULL
               OR (
                 UPPER(COALESCE(shipping_address->>'paymentMethod', '')) = 'COD'
-                AND UPPER(COALESCE(status, 'PENDING')) IN ('DELIVERED', 'RETURN_REQUESTED')
+                AND UPPER(COALESCE(status, 'PENDING')) IN ('DELIVERED', 'RETURN_REQUESTED', 'PARTIALLY_REFUNDED')
               )
               OR (
                 UPPER(COALESCE(shipping_address->>'paymentMethod', '')) <> 'COD'
-                AND UPPER(COALESCE(status, 'PENDING')) IN ('PAID', 'DELIVERED', 'RETURN_REQUESTED')
+                AND UPPER(COALESCE(status, 'PENDING')) IN ('PAID', 'DELIVERED', 'RETURN_REQUESTED', 'PARTIALLY_REFUNDED')
               )
             )
           )
         )::int as "pendingOrders",
-        COALESCE(SUM(total_amount) FILTER (WHERE
-          UPPER(COALESCE(status, 'PENDING')) NOT IN ('CANCELLED', 'REFUNDED', 'PENDING', 'RTO')
+        COALESCE(SUM(GREATEST(0, COALESCE(total_amount, 0) - COALESCE(refund_amount, 0))) FILTER (WHERE
+          UPPER(COALESCE(status, 'PENDING')) NOT IN ('CANCELLED', 'CANCELLING', 'REFUNDED', 'REFUND_INITIATED', 'PENDING', 'PAYMENT_FAILED', 'RTO')
           AND (
             NULLIF(TRIM(COALESCE(razorpay_payment_id, '')), '') IS NOT NULL
             OR (
               UPPER(COALESCE(shipping_address->>'paymentMethod', '')) = 'COD'
-              AND UPPER(COALESCE(status, 'PENDING')) IN ('DELIVERED', 'RETURN_REQUESTED')
+              AND UPPER(COALESCE(status, 'PENDING')) IN ('DELIVERED', 'RETURN_REQUESTED', 'PARTIALLY_REFUNDED')
             )
             OR (
               UPPER(COALESCE(shipping_address->>'paymentMethod', '')) <> 'COD'
-              AND UPPER(COALESCE(status, 'PENDING')) IN ('PAID', 'DELIVERED', 'RETURN_REQUESTED')
+              AND UPPER(COALESCE(status, 'PENDING')) IN ('PAID', 'DELIVERED', 'RETURN_REQUESTED', 'PARTIALLY_REFUNDED')
             )
           )
         ), 0)::float8 as "totalRevenue"
@@ -1778,6 +1873,9 @@ export async function getAllOrdersFromNeon(options?: {
         totalAmount: Number(r.totalAmount || 0),
         discountAmount: Number(r.discountAmount || 0),
         couponCode: r.couponCode ? String(r.couponCode) : undefined,
+        refundId: r.refundId ? String(r.refundId) : undefined,
+        refundAmount: Number(r.refundAmount || 0),
+        refundStatus: r.refundStatus ? String(r.refundStatus) : undefined,
         deliveredAt: r.deliveredAt ? new Date(r.deliveredAt as string).toISOString() : undefined,
         createdAt: r.createdAt ? new Date(r.createdAt as string).toISOString() : new Date().toISOString(),
       })),
@@ -2107,20 +2205,25 @@ export async function updateTicketInNeon(
     const newAwb = updates.shiprocketAwb !== undefined ? updates.shiprocketAwb : current.shiprocketAwb;
     const newNotes = updates.resolutionNotes !== undefined ? updates.resolutionNotes : current.resolutionNotes;
     const newRating = updates.customerRating !== undefined ? updates.customerRating : current.customerRating;
-    const resolvedAt = newStatus === 'RESOLVED' ? (current.resolvedAt || new Date().toISOString()) : null;
+    const resolvedAt =
+      newStatus === 'RESOLVED' || newStatus === 'CLOSED'
+        ? current.resolvedAt || new Date().toISOString()
+        : null;
 
-    await sql`
-      UPDATE app_tickets
-      SET
-        status = ${newStatus},
-        priority = ${newPriority},
-        shiprocket_awb = ${newAwb || null},
-        resolution_notes = ${newNotes || null},
-        customer_rating = ${newRating != null ? newRating : null},
-        resolved_at = ${resolvedAt ? new Date(resolvedAt).toISOString() : null},
-        updated_at = CURRENT_TIMESTAMP
-      WHERE id = ${id} OR ticket_number = ${id};
-    `;
+    await sql.begin(async (tx) => {
+      await tx`
+        UPDATE app_tickets
+        SET
+          status = ${newStatus},
+          priority = ${newPriority},
+          shiprocket_awb = ${newAwb || null},
+          resolution_notes = ${newNotes || null},
+          customer_rating = ${newRating != null ? newRating : null},
+          resolved_at = ${resolvedAt ? new Date(resolvedAt).toISOString() : null},
+          updated_at = CURRENT_TIMESTAMP
+        WHERE id = ${id} OR ticket_number = ${id};
+      `;
+    });
 
     return true;
   } catch (error) {
@@ -2472,7 +2575,7 @@ export async function markReviewEmailSent(orderId: string): Promise<boolean> {
   }
 
   const sql = getDb();
-  if (!sql) return true;
+  if (!sql) return false;
 
   try {
     if (!schemaInitialized) await initDatabaseSchema();
@@ -2503,8 +2606,8 @@ export async function upsertAbandonedCheckout(checkout: {
   const existingLocal = checkout.id
     ? localAbandonedCarts.get(checkout.id)
     : Array.from(localAbandonedCarts.values()).find(
-        (c) => c.email === normalizedEmail && !c.recovered
-      );
+      (c) => c.email === normalizedEmail && !c.recovered
+    );
   const id =
     checkout.id ||
     existingLocal?.id ||
@@ -2707,13 +2810,13 @@ export async function getAbandonedCartById(id: string): Promise<{
   if (!sql) {
     return local
       ? {
-          id: local.id,
-          email: local.email,
-          customerName: local.customerName,
-          phone: local.phone,
-          items: local.items,
-          totalAmount: local.totalAmount,
-        }
+        id: local.id,
+        email: local.email,
+        customerName: local.customerName,
+        phone: local.phone,
+        items: local.items,
+        totalAmount: local.totalAmount,
+      }
       : null;
   }
 
@@ -2744,25 +2847,25 @@ export async function getAbandonedCartById(id: string): Promise<{
     }
     return local
       ? {
-          id: local.id,
-          email: local.email,
-          customerName: local.customerName,
-          phone: local.phone,
-          items: local.items,
-          totalAmount: local.totalAmount,
-        }
+        id: local.id,
+        email: local.email,
+        customerName: local.customerName,
+        phone: local.phone,
+        items: local.items,
+        totalAmount: local.totalAmount,
+      }
       : null;
   } catch (error) {
     console.error(`[Neon Postgres] Error fetching abandoned cart ${id}:`, error);
     return local
       ? {
-          id: local.id,
-          email: local.email,
-          customerName: local.customerName,
-          phone: local.phone,
-          items: local.items,
-          totalAmount: local.totalAmount,
-        }
+        id: local.id,
+        email: local.email,
+        customerName: local.customerName,
+        phone: local.phone,
+        items: local.items,
+        totalAmount: local.totalAmount,
+      }
       : null;
   }
 }
@@ -2973,6 +3076,7 @@ export async function validateCouponInNeon(
   discountType?: 'PERCENT' | 'FLAT';
   discountValue?: number;
   discountAmount?: number;
+  minOrderAmount?: number;
   maxDiscountAmount?: number;
   description?: string;
   error?: string;
@@ -3037,6 +3141,7 @@ export async function validateCouponInNeon(
     discountType: coupon.discountType,
     discountValue: coupon.discountValue,
     discountAmount,
+    minOrderAmount: coupon.minOrderAmount,
     maxDiscountAmount: coupon.maxDiscountAmount ?? undefined,
     description: coupon.description,
   };

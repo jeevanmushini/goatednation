@@ -39,36 +39,75 @@ export const useCartStore = create<CartState>()(
 
       addItem: (item, openDrawer = true) => {
         const id = `${item.productId}-${item.size}-${item.color}`;
+        const cmsProduct = useCmsStore.getState().products.find((p) => p.id === item.productId);
+        if (cmsProduct && !cmsProduct.inStock) return;
+        const maxStock = cmsProduct?.stockCount != null ? Math.max(0, cmsProduct.stockCount) : Infinity;
         const existingIndex = get().items.findIndex((i) => i.id === id);
 
         if (existingIndex > -1) {
           const updatedItems = [...get().items];
-          updatedItems[existingIndex].quantity += item.quantity;
+          const nextQty = Math.min(maxStock, updatedItems[existingIndex].quantity + item.quantity);
+          updatedItems[existingIndex] = { ...updatedItems[existingIndex], quantity: nextQty };
           set({ items: updatedItems, isOpen: openDrawer ? true : get().isOpen });
         } else {
+          const nextQty = Math.min(maxStock, item.quantity);
+          if (nextQty <= 0) return;
           set({
-            items: [...get().items, { ...item, id }],
+            items: [...get().items, { ...item, quantity: nextQty, id }],
             isOpen: openDrawer ? true : get().isOpen,
           });
         }
       },
 
       removeItem: (id) => {
-        set({ items: get().items.filter((i) => i.id !== id) });
+        const nextItems = get().items.filter((i) => i.id !== id);
+        const nextSubtotal = nextItems.reduce((sum, item) => sum + item.price * item.quantity, 0);
+        const coupon = get().appliedCoupon;
+        const failsMin =
+          coupon &&
+          (nextItems.length === 0 ||
+            (coupon.minOrderAmount != null && nextSubtotal < coupon.minOrderAmount));
+        set({
+          items: nextItems,
+          appliedCoupon: failsMin ? null : coupon,
+          couponError: failsMin && nextItems.length > 0 && coupon?.minOrderAmount
+            ? `Coupon ${coupon.code} removed (minimum order ₹${coupon.minOrderAmount.toLocaleString('en-IN')}).`
+            : failsMin
+            ? null
+            : get().couponError,
+        });
       },
 
       updateQuantity: (id, delta) => {
+        const products = useCmsStore.getState().products;
         const updatedItems = get().items
           .map((item) => {
             if (item.id === id) {
-              const newQuantity = item.quantity + delta;
+              const cmsProduct = products.find((p) => p.id === item.productId);
+              const maxStock =
+                cmsProduct?.stockCount != null ? Math.max(0, cmsProduct.stockCount) : Infinity;
+              const newQuantity = Math.min(maxStock, item.quantity + delta);
               return newQuantity > 0 ? { ...item, quantity: newQuantity } : null;
             }
             return item;
           })
           .filter(Boolean) as CartItem[];
 
-        set({ items: updatedItems });
+        const nextSubtotal = updatedItems.reduce((sum, item) => sum + item.price * item.quantity, 0);
+        const coupon = get().appliedCoupon;
+        const failsMin =
+          coupon &&
+          (updatedItems.length === 0 ||
+            (coupon.minOrderAmount != null && nextSubtotal < coupon.minOrderAmount));
+        set({
+          items: updatedItems,
+          appliedCoupon: failsMin ? null : coupon,
+          couponError: failsMin && updatedItems.length > 0 && coupon?.minOrderAmount
+            ? `Coupon ${coupon.code} removed (minimum order ₹${coupon.minOrderAmount.toLocaleString('en-IN')}).`
+            : failsMin
+            ? null
+            : get().couponError,
+        });
       },
 
       setQuantity: (id, quantity) => {
@@ -76,10 +115,25 @@ export const useCartStore = create<CartState>()(
           get().removeItem(id);
           return;
         }
-        const updatedItems = get().items.map((item) =>
-          item.id === id ? { ...item, quantity } : item
-        );
-        set({ items: updatedItems });
+        const products = useCmsStore.getState().products;
+        const updatedItems = get().items.map((item) => {
+          if (item.id !== id) return item;
+          const cmsProduct = products.find((p) => p.id === item.productId);
+          const maxStock =
+            cmsProduct?.stockCount != null ? Math.max(0, cmsProduct.stockCount) : Infinity;
+          return { ...item, quantity: Math.min(maxStock, quantity) };
+        });
+        const nextSubtotal = updatedItems.reduce((sum, item) => sum + item.price * item.quantity, 0);
+        const coupon = get().appliedCoupon;
+        const failsMin =
+          coupon && coupon.minOrderAmount != null && nextSubtotal < coupon.minOrderAmount;
+        set({
+          items: updatedItems,
+          appliedCoupon: failsMin ? null : coupon,
+          couponError: failsMin && coupon?.minOrderAmount
+            ? `Coupon ${coupon.code} removed (minimum order ₹${coupon.minOrderAmount.toLocaleString('en-IN')}).`
+            : get().couponError,
+        });
       },
 
       clearCart: () => set({ items: [], appliedCoupon: null }),
@@ -111,7 +165,8 @@ export const useCartStore = create<CartState>()(
                 discountPercentage: data.discountType === 'PERCENT' ? data.discountValue : 0,
                 discountType: data.discountType,
                 discountValue: data.discountValue,
-                maxDiscountAmount: data.maxDiscountAmount,
+                minOrderAmount: data.minOrderAmount ?? null,
+                maxDiscountAmount: data.maxDiscountAmount ?? null,
                 description: data.description || `${data.code} applied`,
               },
               couponError: null,
@@ -180,10 +235,10 @@ export const useCartStore = create<CartState>()(
         typeof window !== 'undefined'
           ? sessionStorage
           : {
-              getItem: () => null,
-              setItem: () => {},
-              removeItem: () => {},
-            }
+            getItem: () => null,
+            setItem: () => { },
+            removeItem: () => { },
+          }
       ),
       partialize: (state) => ({
         items: state.items,

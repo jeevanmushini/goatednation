@@ -6,6 +6,10 @@ import {
   addTicketMessageInNeon,
   getOrderByIdFromNeon,
   saveOrderToNeon,
+  restoreProductStock,
+  claimOrderStockRestored,
+  claimOrderCouponRestored,
+  decrementCouponUsageInNeon,
 } from '@/lib/db/neon';
 import { refundRazorpayPayment } from '@/lib/razorpay';
 import { sendTicketResolvedEmail, sendRefundConfirmationEmail } from '@/lib/email/mailer';
@@ -64,9 +68,15 @@ export async function POST(
     }
 
     const maxRefundable = existingOrder?.totalAmount || ticket.paymentDetails?.amount;
-    if (rawAmount !== undefined && maxRefundable && rawAmount > maxRefundable) {
+    const priorRefunded = Number(existingOrder?.refundAmount || 0);
+    const remainingRefundable =
+      maxRefundable != null ? Math.max(0, Number(maxRefundable) - priorRefunded) : undefined;
+    if (rawAmount !== undefined && remainingRefundable !== undefined && rawAmount > remainingRefundable) {
       return NextResponse.json(
-        { success: false, error: `Refund amount (₹${rawAmount}) cannot exceed order total (₹${maxRefundable}).` },
+        {
+          success: false,
+          error: `Refund amount (₹${rawAmount}) cannot exceed remaining refundable balance (₹${remainingRefundable}).`,
+        },
         { status: 400 }
       );
     }
@@ -93,14 +103,41 @@ export async function POST(
     });
 
     if (ticket.orderId) {
+      const refundedNow = Number(amount || remainingRefundable || maxRefundable || 0);
+      const cumulativeRefund = priorRefunded + refundedNow;
+      const isFullRefund =
+        maxRefundable == null || cumulativeRefund >= Number(maxRefundable);
+      const nextOrderStatus = isFullRefund ? 'REFUNDED' : 'PARTIALLY_REFUNDED';
+
       await saveOrderToNeon({
         id: ticket.orderId,
-        status: 'REFUNDED',
+        status: nextOrderStatus,
         refundId,
-        refundAmount: amount || maxRefundable || 0,
+        refundAmount: cumulativeRefund,
         refundStatus: 'processed',
         items: [],
       }).catch((err) => console.warn('[Admin Refund API] Failed to sync order refund status:', err));
+
+      if (isFullRefund && existingOrder) {
+        const orderItems = (existingOrder.items || []) as Array<{
+          productId?: string;
+          sku?: string;
+          quantity?: number;
+          units?: number;
+        }>;
+        if (orderItems.length > 0) {
+          const canRestoreStock = await claimOrderStockRestored(existingOrder.id).catch(() => false);
+          if (canRestoreStock) {
+            await restoreProductStock(orderItems).catch(() => {});
+          }
+        }
+        if (existingOrder.couponCode) {
+          const canRestoreCoupon = await claimOrderCouponRestored(existingOrder.id).catch(() => false);
+          if (canRestoreCoupon) {
+            await decrementCouponUsageInNeon(existingOrder.couponCode).catch(() => {});
+          }
+        }
+      }
     }
 
     // Add system message to conversation
@@ -120,7 +157,7 @@ export async function POST(
     sendTicketResolvedEmail({
       ticket: refreshed,
       resolutionNotes,
-    }).catch(() => {});
+    }).catch(() => { });
 
     // Dispatch official Razorpay digital credit note & refund receipt
     sendRefundConfirmationEmail({

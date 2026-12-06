@@ -5,6 +5,9 @@ import {
   updateOrderStatusInNeon,
   claimOrderCancelling,
   restoreProductStock,
+  claimOrderStockRestored,
+  claimOrderCouponRestored,
+  decrementCouponUsageInNeon,
   saveOrderToNeon,
 } from '@/lib/db/neon';
 import { cancelShiprocketOrder } from '@/lib/shiprocket';
@@ -79,7 +82,7 @@ export async function POST(
       const srCancel = await cancelShiprocketOrder([Number(order.shiprocketOrderId)]);
       if (!srCancel.success) {
         // Restore previous status so customer isn't stuck in CANCELLING
-        await updateOrderStatusInNeon(order.id, statusUpper).catch(() => {});
+        await updateOrderStatusInNeon(order.id, statusUpper).catch(() => { });
         const msg =
           statusUpper === 'IN_TRANSIT' || statusUpper === 'OUT_FOR_DELIVERY'
             ? 'Your parcel is already out with the courier and cannot be stopped mid-transit. Please refuse delivery at your doorstep—once it returns to us, any prepaid amount will be refunded automatically.'
@@ -101,7 +104,7 @@ export async function POST(
         { orderId: order.id, reason }
       );
       if (!refundRes.success) {
-        await updateOrderStatusInNeon(order.id, 'CANCELLED').catch(() => {});
+        await updateOrderStatusInNeon(order.id, 'CANCELLED').catch(() => { });
         return NextResponse.json(
           {
             success: false,
@@ -125,13 +128,30 @@ export async function POST(
       items: [],
     });
 
-    const orderItems = (order.items || []) as Array<{ productId?: string; quantity?: number; units?: number }>;
+    const orderItems = (order.items || []) as Array<{
+      productId?: string;
+      sku?: string;
+      quantity?: number;
+      units?: number;
+    }>;
     if (orderItems.length > 0) {
-      await restoreProductStock(
-        orderItems
-          .filter((i) => i.productId)
-          .map((i) => ({ productId: String(i.productId), quantity: Number(i.quantity || i.units || 1) }))
-      ).catch(() => {});
+      const canRestoreStock = await claimOrderStockRestored(order.id).catch(() => false);
+      if (canRestoreStock) {
+        await restoreProductStock(
+          orderItems.map((i) => ({
+            productId: i.productId ? String(i.productId) : undefined,
+            sku: i.sku ? String(i.sku) : undefined,
+            quantity: Number(i.quantity || i.units || 1),
+          }))
+        ).catch(() => {});
+      }
+    }
+
+    if (order.couponCode) {
+      const canRestoreCoupon = await claimOrderCouponRestored(order.id).catch(() => false);
+      if (canRestoreCoupon) {
+        await decrementCouponUsageInNeon(order.couponCode).catch(() => {});
+      }
     }
 
     recordShipmentEvent({
@@ -152,7 +172,7 @@ export async function POST(
         refundId,
         amount: Number(order.totalAmount || 0),
         reason: `Order cancelled: ${reason}`,
-      }).catch(() => {});
+      }).catch(() => { });
     }
 
     return NextResponse.json({

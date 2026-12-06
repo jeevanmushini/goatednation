@@ -18,6 +18,9 @@
     --color-red-700: oklch(50.5% 0.213 27.518);
     --color-red-800: oklch(44.4% 0.177 26.899);
     --color-red-900: oklch(39.6% 0.141 25.723);
+    --color-orange-50: oklch(98% 0.016 73.684);
+    --color-orange-200: oklch(90.1% 0.076 70.697);
+    --color-orange-800: oklch(47% 0.157 37.304);
     --color-amber-50: oklch(98.7% 0.022 95.277);
     --color-amber-100: oklch(96.2% 0.059 95.617);
     --color-amber-200: oklch(92.4% 0.12 95.746);
@@ -1431,8 +1434,14 @@
   .border-\[\#FCA5A5\] {
     border-color: #FCA5A5;
   }
+  .border-\[\#FDBA74\] {
+    border-color: #FDBA74;
+  }
   .border-\[\#FECACA\] {
     border-color: #FECACA;
+  }
+  .border-\[\#FF4D00\] {
+    border-color: #FF4D00;
   }
   .border-amber-200 {
     border-color: var(--color-amber-200);
@@ -1478,6 +1487,9 @@
   }
   .border-neutral-700 {
     border-color: var(--color-neutral-700);
+  }
+  .border-orange-200 {
+    border-color: var(--color-orange-200);
   }
   .border-red-200 {
     border-color: var(--color-red-200);
@@ -1662,6 +1674,12 @@
   .bg-\[\#FEFCE8\] {
     background-color: #FEFCE8;
   }
+  .bg-\[\#FF4D00\] {
+    background-color: #FF4D00;
+  }
+  .bg-\[\#FFF7ED\] {
+    background-color: #FFF7ED;
+  }
   .bg-\[\#FFFBEB\] {
     background-color: #FFFBEB;
   }
@@ -1787,6 +1805,9 @@
   }
   .bg-neutral-200 {
     background-color: var(--color-neutral-200);
+  }
+  .bg-orange-50 {
+    background-color: var(--color-orange-50);
   }
   .bg-red-50 {
     background-color: var(--color-red-50);
@@ -2326,6 +2347,9 @@
   .text-\[\#B91C1C\] {
     color: #B91C1C;
   }
+  .text-\[\#C2410C\] {
+    color: #C2410C;
+  }
   .text-\[\#CCCCCC\] {
     color: #CCCCCC;
   }
@@ -2343,6 +2367,9 @@
   }
   .text-\[\#F59E0B\] {
     color: #F59E0B;
+  }
+  .text-\[\#FF4D00\] {
+    color: #FF4D00;
   }
   .text-\[\#FFFFFF\] {
     color: #FFFFFF;
@@ -2424,6 +2451,9 @@
   }
   .text-neutral-800 {
     color: var(--color-neutral-800);
+  }
+  .text-orange-800 {
+    color: var(--color-orange-800);
   }
   .text-red-400 {
     color: var(--color-red-400);
@@ -2712,6 +2742,12 @@
   .selection\:bg-\[\#DC2626\]::selection {
     background-color: #DC2626;
   }
+  .selection\:bg-\[\#FF4D00\] ::selection {
+    background-color: #FF4D00;
+  }
+  .selection\:bg-\[\#FF4D00\]::selection {
+    background-color: #FF4D00;
+  }
   .selection\:text-white ::selection {
     color: var(--color-white);
   }
@@ -2876,6 +2912,9 @@
     }
     .hover\:bg-\[\#FEF3C7\]:hover {
       background-color: #FEF3C7;
+    }
+    .hover\:bg-\[\#FF4D00\]:hover {
+      background-color: #FF4D00;
     }
     .hover\:bg-black:hover {
       background-color: var(--color-black);

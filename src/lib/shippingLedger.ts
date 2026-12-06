@@ -95,7 +95,7 @@ export function recordShipmentEvent(eventData: {
 
   // Asynchronously persist to Neon Postgres for durability across instances (BUG-08)
   if (existing.orderId) {
-    saveShippingOrderToNeon(existing.orderId, existing).catch((err) => {
+    void saveShippingOrderToNeon(existing.orderId, existing).catch((err) => {
       console.warn('[ShipmentLedger] Failed to sync shipping record to Neon:', err);
     });
   }

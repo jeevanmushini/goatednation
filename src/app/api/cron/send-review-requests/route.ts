@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
+import crypto from 'crypto';
 import { getOrdersPendingReviewNudge, markReviewEmailSent } from '../../../../lib/db/neon';
 import { sendReviewRequestEmail } from '../../../../lib/email/mailer';
 
@@ -23,7 +24,11 @@ async function handleDispatch(req: NextRequest) {
     if (!cronSecret) {
       return NextResponse.json({ error: 'CRON_SECRET is not configured' }, { status: 500 });
     }
-    if (authHeader !== `Bearer ${cronSecret}`) {
+    const expected = Buffer.from(`Bearer ${cronSecret}`);
+    const provided = Buffer.from(authHeader || '');
+    const valid =
+      expected.length === provided.length && crypto.timingSafeEqual(expected, provided);
+    if (!valid) {
       return NextResponse.json({ error: 'Unauthorized cron trigger' }, { status: 401 });
     }
 
@@ -39,7 +44,7 @@ async function handleDispatch(req: NextRequest) {
       const productSlug = firstItem?.slug || firstItem?.id || undefined;
 
       try {
-        await sendReviewRequestEmail({
+        const sent = await sendReviewRequestEmail({
           to: order.userEmail,
           customerName: order.customerName || 'Collector',
           orderId: order.id,
@@ -48,6 +53,10 @@ async function handleDispatch(req: NextRequest) {
           productImage,
           productSlug,
         });
+        if (sent && typeof sent === 'object' && 'success' in sent && !sent.success) {
+          console.warn(`[Review Cron] Email dispatch returned false for order ${order.id}`);
+          continue;
+        }
 
         await markReviewEmailSent(order.id);
         sentCount++;

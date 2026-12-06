@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
+import crypto from 'crypto';
 import { getPendingAbandonedCarts, markAbandonedCartEmailSent } from '../../../../lib/db/neon';
 import { sendAbandonedCartEmail } from '../../../../lib/email/mailer';
 import { signCartRecoveryToken } from '../../../../lib/auth/jwt';
@@ -23,7 +24,11 @@ async function handleDispatch(req: NextRequest) {
     if (!cronSecret) {
       return NextResponse.json({ error: 'CRON_SECRET is not configured' }, { status: 500 });
     }
-    if (authHeader !== `Bearer ${cronSecret}`) {
+    const expected = Buffer.from(`Bearer ${cronSecret}`);
+    const provided = Buffer.from(authHeader || '');
+    const valid =
+      expected.length === provided.length && crypto.timingSafeEqual(expected, provided);
+    if (!valid) {
       return NextResponse.json({ error: 'Unauthorized cron trigger' }, { status: 401 });
     }
 
@@ -38,13 +43,17 @@ async function handleDispatch(req: NextRequest) {
       const restoreCartUrl = `${appUrl}/cart?restore=${encodeURIComponent(cart.id)}&token=${token}`;
 
       try {
-        await sendAbandonedCartEmail({
+        const sent = await sendAbandonedCartEmail({
           to: cart.email,
           customerName: cart.customerName || 'Collector',
           items: cart.items,
           totalAmount: cart.totalAmount,
           restoreCartUrl,
         });
+        if (sent && typeof sent === 'object' && 'success' in sent && !sent.success) {
+          console.warn(`[Abandoned Cart Cron] Email dispatch returned false for cart ${cart.id}`);
+          continue;
+        }
 
         await markAbandonedCartEmailSent(cart.id);
         sentCount++;

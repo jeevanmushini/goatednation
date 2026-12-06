@@ -8,7 +8,8 @@ export type AdminAuthResult =
   | { authorized: false; response: NextResponse };
 
 export function extractBearerOrCookieToken(req: NextRequest): string | null {
-  const authCookie = req.cookies.get('auth_token')?.value;
+  const authCookie =
+    req.cookies.get('auth_token')?.value || req.cookies.get('gn_auth_token')?.value;
   const authHeader = req.headers.get('authorization');
   const bearer = authHeader?.startsWith('Bearer ') ? authHeader.slice(7).trim() : null;
   return authCookie || bearer || null;

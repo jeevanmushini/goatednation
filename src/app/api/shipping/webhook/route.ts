@@ -6,8 +6,12 @@ import {
 } from '../../../../lib/shiprocket';
 import { recordShipmentEvent } from '../../../../lib/shippingLedger';
 import {
+  claimOrderCouponRestored,
+  claimOrderStockRestored,
+  decrementCouponUsageInNeon,
   getOrderByIdFromNeon,
   markOrderDelivered,
+  restoreProductStock,
   updateOrderStatusInNeon,
   saveOrderToNeon,
 } from '../../../../lib/db/neon';
@@ -142,6 +146,29 @@ export async function POST(req: NextRequest) {
           items: [],
         }).catch(() => {});
         transitionApplied = existingOrder.status !== normalizedStatus;
+        if (
+          transitionApplied &&
+          (normalizedStatus === 'RTO' || normalizedStatus === 'CANCELLED')
+        ) {
+          const orderItems = (existingOrder.items || []) as Array<{
+            productId?: string;
+            sku?: string;
+            quantity?: number;
+            units?: number;
+          }>;
+          if (orderItems.length > 0) {
+            const canRestoreStock = await claimOrderStockRestored(targetId).catch(() => false);
+            if (canRestoreStock) {
+              await restoreProductStock(orderItems).catch(() => {});
+            }
+          }
+          if (existingOrder.couponCode) {
+            const canRestoreCoupon = await claimOrderCouponRestored(targetId).catch(() => false);
+            if (canRestoreCoupon) {
+              await decrementCouponUsageInNeon(existingOrder.couponCode).catch(() => {});
+            }
+          }
+        }
       }
     } else {
       await saveOrderToNeon({

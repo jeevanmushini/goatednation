@@ -84,23 +84,23 @@ export default function AdminHomepageCmsPage() {
   };
 
   const triggerSaveNotice = async () => {
-    setSavedNotice(true);
-
     try {
       const res = await publishChanges();
       if (res?.success) {
+        setSavedNotice(true);
         if (typeof window !== 'undefined') {
           window.dispatchEvent(new Event('cms-published'));
         }
         router.refresh();
+        setTimeout(() => setSavedNotice(false), 2500);
       } else {
         console.warn('[Admin] Failed to sync CMS changes to server:', res?.error);
+        alert(res?.error || 'Failed to publish CMS changes to server.');
       }
     } catch (err) {
       console.warn('[Admin] Failed to sync CMS changes to server:', err);
+      alert('Failed to publish CMS changes to server.');
     }
-
-    setTimeout(() => setSavedNotice(false), 2500);
   };
 
   const handleAddNewBottom = () => {
@@ -165,11 +165,10 @@ export default function AdminHomepageCmsPage() {
       <div className="flex items-center space-x-2 overflow-x-auto pb-2 border-b border-[#EAEAEA]">
         <button
           onClick={() => setActiveMainTab('zenin-bottoms')}
-          className={`px-4 py-2 rounded text-xs font-mono font-bold uppercase tracking-wider flex items-center space-x-2 transition-all whitespace-nowrap ${
-            activeMainTab === 'zenin-bottoms'
-              ? 'bg-black text-white shadow-sm'
-              : 'bg-white text-[#666666] hover:text-black border border-[#EAEAEA] hover:border-black'
-          }`}
+          className={`px-4 py-2 rounded text-xs font-mono font-bold uppercase tracking-wider flex items-center space-x-2 transition-all whitespace-nowrap ${activeMainTab === 'zenin-bottoms'
+            ? 'bg-black text-white shadow-sm'
+            : 'bg-white text-[#666666] hover:text-black border border-[#EAEAEA] hover:border-black'
+            }`}
         >
           <Flame className="w-3.5 h-3.5" />
           <span>Hero 3D Bottoms ({heroBottoms.length})</span>
@@ -177,11 +176,10 @@ export default function AdminHomepageCmsPage() {
 
         <button
           onClick={() => setActiveMainTab('zenin-cards')}
-          className={`px-4 py-2 rounded text-xs font-mono font-bold uppercase tracking-wider flex items-center space-x-2 transition-all whitespace-nowrap ${
-            activeMainTab === 'zenin-cards'
-              ? 'bg-black text-white shadow-sm'
-              : 'bg-white text-[#666666] hover:text-black border border-[#EAEAEA] hover:border-black'
-          }`}
+          className={`px-4 py-2 rounded text-xs font-mono font-bold uppercase tracking-wider flex items-center space-x-2 transition-all whitespace-nowrap ${activeMainTab === 'zenin-cards'
+            ? 'bg-black text-white shadow-sm'
+            : 'bg-white text-[#666666] hover:text-black border border-[#EAEAEA] hover:border-black'
+            }`}
         >
           <Layers className="w-3.5 h-3.5" />
           <span>3D Category Cards ({stackCards.length})</span>
@@ -189,11 +187,10 @@ export default function AdminHomepageCmsPage() {
 
         <button
           onClick={() => setActiveMainTab('zenin-editorial')}
-          className={`px-4 py-2 rounded text-xs font-mono font-bold uppercase tracking-wider flex items-center space-x-2 transition-all whitespace-nowrap ${
-            activeMainTab === 'zenin-editorial'
-              ? 'bg-black text-white shadow-sm'
-              : 'bg-white text-[#666666] hover:text-black border border-[#EAEAEA] hover:border-black'
-          }`}
+          className={`px-4 py-2 rounded text-xs font-mono font-bold uppercase tracking-wider flex items-center space-x-2 transition-all whitespace-nowrap ${activeMainTab === 'zenin-editorial'
+            ? 'bg-black text-white shadow-sm'
+            : 'bg-white text-[#666666] hover:text-black border border-[#EAEAEA] hover:border-black'
+            }`}
         >
           <ImageIcon className="w-3.5 h-3.5" />
           <span>Editorial 176K Banner</span>
@@ -201,11 +198,10 @@ export default function AdminHomepageCmsPage() {
 
         <button
           onClick={() => setActiveMainTab('zenin-announcement')}
-          className={`px-4 py-2 rounded text-xs font-mono font-bold uppercase tracking-wider flex items-center space-x-2 transition-all whitespace-nowrap ${
-            activeMainTab === 'zenin-announcement'
-              ? 'bg-black text-white shadow-sm'
-              : 'bg-white text-[#666666] hover:text-black border border-[#EAEAEA] hover:border-black'
-          }`}
+          className={`px-4 py-2 rounded text-xs font-mono font-bold uppercase tracking-wider flex items-center space-x-2 transition-all whitespace-nowrap ${activeMainTab === 'zenin-announcement'
+            ? 'bg-black text-white shadow-sm'
+            : 'bg-white text-[#666666] hover:text-black border border-[#EAEAEA] hover:border-black'
+            }`}
         >
           <Megaphone className="w-3.5 h-3.5" />
           <span>Top Announcement Bar</span>
@@ -213,11 +209,10 @@ export default function AdminHomepageCmsPage() {
 
         <button
           onClick={() => setActiveMainTab('sections-layout')}
-          className={`px-4 py-2 rounded text-xs font-mono font-bold uppercase tracking-wider flex items-center space-x-2 transition-all whitespace-nowrap ${
-            activeMainTab === 'sections-layout'
-              ? 'bg-black text-white shadow-sm'
-              : 'bg-white text-[#666666] hover:text-black border border-[#EAEAEA] hover:border-black'
-          }`}
+          className={`px-4 py-2 rounded text-xs font-mono font-bold uppercase tracking-wider flex items-center space-x-2 transition-all whitespace-nowrap ${activeMainTab === 'sections-layout'
+            ? 'bg-black text-white shadow-sm'
+            : 'bg-white text-[#666666] hover:text-black border border-[#EAEAEA] hover:border-black'
+            }`}
         >
           <Sparkles className="w-3.5 h-3.5" />
           <span>Legacy Layout &amp; Slides</span>
@@ -250,11 +245,10 @@ export default function AdminHomepageCmsPage() {
                   <div
                     key={bottom.id}
                     onClick={() => setSelectedBottomIndex(index)}
-                    className={`p-3.5 rounded-lg border transition-all cursor-pointer flex items-center justify-between ${
-                      isSelected
-                        ? 'bg-white border-black shadow-md'
-                        : 'bg-white border-[#EAEAEA] hover:border-[#CCCCCC]'
-                    }`}
+                    className={`p-3.5 rounded-lg border transition-all cursor-pointer flex items-center justify-between ${isSelected
+                      ? 'bg-white border-black shadow-md'
+                      : 'bg-white border-[#EAEAEA] hover:border-[#CCCCCC]'
+                      }`}
                   >
                     <div className="flex items-center space-x-3 min-w-0">
                       <div className="relative w-12 h-14 bg-[#FAFAFA] rounded overflow-hidden shrink-0 border border-[#EAEAEA]">
@@ -268,7 +262,7 @@ export default function AdminHomepageCmsPage() {
                         ) : null}
                       </div>
                       <div className="min-w-0">
-                        <span className="text-[10px] font-mono text-[#DC2626] font-bold">
+                        <span className="text-[10px] font-mono text-[#FF4D00] font-bold">
                           #{index + 1} &bull; {bottom.badge}
                         </span>
                         <h4 className="text-xs font-mono font-bold text-black truncate">{bottom.name}</h4>
@@ -354,7 +348,7 @@ export default function AdminHomepageCmsPage() {
                       type="text"
                       value={currentBottom.price}
                       onChange={(e) => updateHeroBottom(currentBottom.id, { price: e.target.value })}
-                      className="w-full bg-[#FAFAFA] border border-[#D5D5D5] rounded px-3 py-2 text-xs text-[#DC2626] font-mono font-bold outline-none focus:border-black"
+                      className="w-full bg-[#FAFAFA] border border-[#D5D5D5] rounded px-3 py-2 text-xs text-[#FF4D00] font-mono font-bold outline-none focus:border-black"
                     />
                   </div>
 
@@ -410,7 +404,7 @@ export default function AdminHomepageCmsPage() {
                   </select>
 
                   <label className="block text-xs font-mono text-[#666666] mb-1">
-                    Link / Destination URL <span className="text-[10px] text-[#DC2626]">(Auto-linked to Product Page)</span>
+                    Link / Destination URL <span className="text-[10px] text-[#FF4D00]">(Auto-linked to Product Page)</span>
                   </label>
                   <input
                     type="text"
@@ -485,11 +479,10 @@ export default function AdminHomepageCmsPage() {
                   <div
                     key={card.id}
                     onClick={() => setSelectedCardIndex(index)}
-                    className={`p-3.5 rounded-lg border transition-all cursor-pointer flex items-center justify-between ${
-                      isSelected
-                        ? 'bg-white border-black shadow-md'
-                        : 'bg-white border-[#EAEAEA] hover:border-[#CCCCCC]'
-                    }`}
+                    className={`p-3.5 rounded-lg border transition-all cursor-pointer flex items-center justify-between ${isSelected
+                      ? 'bg-white border-black shadow-md'
+                      : 'bg-white border-[#EAEAEA] hover:border-[#CCCCCC]'
+                      }`}
                   >
                     <div className="flex items-center space-x-3 min-w-0">
                       <div className="relative w-12 h-14 bg-[#FAFAFA] rounded overflow-hidden shrink-0 border border-[#EAEAEA]">
@@ -503,7 +496,7 @@ export default function AdminHomepageCmsPage() {
                         ) : null}
                       </div>
                       <div className="min-w-0">
-                        <span className="text-[10px] font-mono text-[#DC2626] font-bold uppercase">
+                        <span className="text-[10px] font-mono text-[#FF4D00] font-bold uppercase">
                           {card.category}
                         </span>
                         <h4 className="text-xs font-mono font-bold text-black truncate">{card.title}</h4>
@@ -757,7 +750,7 @@ export default function AdminHomepageCmsPage() {
                 type="text"
                 value={announcement?.ctaText || 'SHOP NOW'}
                 onChange={(e) => updateAnnouncement({ ctaText: e.target.value.toUpperCase() })}
-                className="w-full bg-[#FAFAFA] border border-[#D5D5D5] rounded px-3 py-2 text-xs text-[#DC2626] font-mono font-bold outline-none focus:border-black"
+                className="w-full bg-[#FAFAFA] border border-[#D5D5D5] rounded px-3 py-2 text-xs text-[#FF4D00] font-mono font-bold outline-none focus:border-black"
               />
             </div>
 
@@ -782,7 +775,7 @@ export default function AdminHomepageCmsPage() {
               max={50}
               value={settings?.prepaidDiscountPercent ?? 15}
               onChange={(e) => updateSettings({ prepaidDiscountPercent: Math.max(0, Math.min(50, Number(e.target.value) || 0)) })}
-              className="w-40 bg-[#FAFAFA] border border-[#D5D5D5] rounded px-3 py-2 text-xs text-[#DC2626] font-mono font-bold outline-none focus:border-black"
+              className="w-40 bg-[#FAFAFA] border border-[#D5D5D5] rounded px-3 py-2 text-xs text-[#FF4D00] font-mono font-bold outline-none focus:border-black"
             />
             <p className="text-[10px] font-mono text-[#888888] mt-1">
               Set to 0 to disable automatic prepaid discount at checkout.
@@ -806,11 +799,10 @@ export default function AdminHomepageCmsPage() {
                   <div
                     key={section.id}
                     onClick={() => setActiveLayoutSection(section.id)}
-                    className={`p-3.5 rounded-lg border transition-all cursor-pointer flex items-center justify-between ${
-                      activeLayoutSection === section.id
-                        ? 'bg-white border-black shadow-md'
-                        : 'bg-white border-[#EAEAEA] hover:border-[#CCCCCC]'
-                    }`}
+                    className={`p-3.5 rounded-lg border transition-all cursor-pointer flex items-center justify-between ${activeLayoutSection === section.id
+                      ? 'bg-white border-black shadow-md'
+                      : 'bg-white border-[#EAEAEA] hover:border-[#CCCCCC]'
+                      }`}
                   >
                     <div className="flex items-center space-x-3 min-w-0">
                       <span className="w-6 h-6 rounded bg-[#F0F0F0] text-black text-[11px] font-mono font-bold flex items-center justify-center shrink-0">
@@ -853,11 +845,10 @@ export default function AdminHomepageCmsPage() {
                           e.stopPropagation();
                           toggleSection(section.id);
                         }}
-                        className={`p-1 rounded transition-colors ${
-                          section.enabled
-                            ? 'bg-[#16A34A]/10 text-[#16A34A]'
-                            : 'bg-[#8A1616]/10 text-[#8A1616]'
-                        }`}
+                        className={`p-1 rounded transition-colors ${section.enabled
+                          ? 'bg-[#16A34A]/10 text-[#16A34A]'
+                          : 'bg-[#8A1616]/10 text-[#8A1616]'
+                          }`}
                       >
                         {section.enabled ? (
                           <Eye className="w-3.5 h-3.5" />

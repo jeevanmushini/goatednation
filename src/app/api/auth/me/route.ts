@@ -36,7 +36,8 @@ export async function GET(req: NextRequest) {
       );
     }
     // 1. Check HTTP-only cookie first
-    let token = req.cookies.get('auth_token')?.value;
+    let token =
+      req.cookies.get('auth_token')?.value || req.cookies.get('gn_auth_token')?.value;
 
     // 2. Check Authorization header
     if (!token) {
@@ -72,23 +73,23 @@ export async function GET(req: NextRequest) {
     const userRecord = await findUserById(payload.id);
     const user = userRecord
       ? {
-          id: userRecord.id,
-          name: userRecord.name,
-          email: userRecord.email,
-          role: userRecord.role,
-          avatar: userRecord.avatar,
-          provider: userRecord.provider,
-          createdAt: userRecord.createdAt,
-        }
+        id: userRecord.id,
+        name: userRecord.name,
+        email: userRecord.email,
+        role: userRecord.role,
+        avatar: userRecord.avatar,
+        provider: userRecord.provider,
+        createdAt: userRecord.createdAt,
+      }
       : {
-          id: payload.id,
-          name: payload.name,
-          email: payload.email,
-          role: payload.role,
-          avatar: payload.avatar || '',
-          provider: payload.provider,
-          createdAt: new Date().toISOString(),
-        };
+        id: payload.id,
+        name: payload.name,
+        email: payload.email,
+        role: payload.role,
+        avatar: payload.avatar || '',
+        provider: payload.provider,
+        createdAt: new Date().toISOString(),
+      };
 
     return NextResponse.json({
       success: true,

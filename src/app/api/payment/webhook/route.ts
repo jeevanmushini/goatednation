@@ -100,7 +100,10 @@ export async function POST(req: NextRequest) {
       console.log(`[Razorpay Webhook] Payment verified: orderId=${orderId}, paymentId=${paymentId}, email=${email}`);
 
       const existing = await getOrderByIdFromNeon(orderId);
-      if (existing?.totalAmount && Math.abs(existing.totalAmount - amount) > 1) {
+      if (
+        existing?.totalAmount &&
+        Math.round(existing.totalAmount * 100) !== Math.round(amount * 100)
+      ) {
         console.error(`[Razorpay Webhook] Amount mismatch for ${orderId}: expected ${existing.totalAmount}, got ${amount}`);
         return NextResponse.json(
           { success: false, error: 'Order amount mismatch' },
@@ -131,11 +134,19 @@ export async function POST(req: NextRequest) {
       if (didTransitionToPaid && order) {
         const orderItems = (order.items || []) as Array<{ productId?: string; quantity?: number; units?: number }>;
         if (orderItems.length > 0) {
-          await decrementProductStock(
+          const stockRes = await decrementProductStock(
             orderItems
               .filter((i) => i.productId)
               .map((i) => ({ productId: String(i.productId), quantity: Number(i.quantity || i.units || 1) }))
-          ).catch((err) => console.warn('[Razorpay Webhook] Stock decrement failed:', err));
+          ).catch((err) => ({ success: false, error: err instanceof Error ? err.message : 'Stock error' }));
+          if (!stockRes.success) {
+            console.error(`[Razorpay Webhook] Stock exhaustion alert for order ${order.id}: ${stockRes.error}`);
+            await saveOrderToNeon({
+              id: order.id,
+              lastShippingError: `Stock check alert: ${stockRes.error || 'Insufficient stock'}`,
+              items: [],
+            }).catch(() => {});
+          }
         }
       }
 
@@ -249,9 +260,17 @@ export async function POST(req: NextRequest) {
       const paymentEntity = webhookPayload.payment?.entity as { order_id?: string } | undefined;
       const orderId = paymentEntity?.order_id || refundEntity?.notes?.orderId;
       if (orderId && refundEntity?.id) {
+        const existingForRefund = await getOrderByIdFromNeon(orderId).catch(() => null);
+        const existingStatus = String(existingForRefund?.status || '').toUpperCase();
+        const nextStatus =
+          event === 'refund.processed'
+            ? 'REFUNDED'
+            : existingStatus === 'REFUNDED'
+            ? 'REFUNDED'
+            : 'REFUND_INITIATED';
         await saveOrderToNeon({
           id: orderId,
-          status: event === 'refund.processed' ? 'REFUNDED' : 'REFUND_INITIATED',
+          status: nextStatus,
           refundId: refundEntity.id,
           refundAmount: refundEntity.amount ? refundEntity.amount / 100 : undefined,
           refundStatus: refundEntity.status || (event === 'refund.processed' ? 'processed' : 'created'),
