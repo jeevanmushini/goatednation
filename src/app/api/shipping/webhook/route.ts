@@ -21,6 +21,14 @@ import { sendShippingUpdateEmail } from '../../../../lib/email/mailer';
  * Authentication:
  *   Set Token (`x-api-key`) or HMAC (`x-shiprocket-hmac`) matching SHIPROCKET_WEBHOOK_SECRET.
  */
+export async function GET() {
+  return NextResponse.json({
+    ok: true,
+    service: 'goatednation-shiprocket-webhook',
+    configured: Boolean(process.env.SHIPROCKET_WEBHOOK_SECRET),
+  });
+}
+
 export async function POST(req: NextRequest) {
   try {
     const rawBody = await req.text();
@@ -44,11 +52,13 @@ export async function POST(req: NextRequest) {
       );
     }
 
-    let event: Record<string, unknown>;
-    try {
-      event = JSON.parse(rawBody);
-    } catch {
-      return NextResponse.json({ error: 'Invalid JSON payload' }, { status: 400 });
+    let event: Record<string, unknown> = {};
+    if (rawBody.trim()) {
+      try {
+        event = JSON.parse(rawBody);
+      } catch {
+        return NextResponse.json({ error: 'Invalid JSON payload' }, { status: 400 });
+      }
     }
 
     const eventType = String(event.event || event.current_status || event.shipment_status || 'unknown');
@@ -60,10 +70,11 @@ export async function POST(req: NextRequest) {
     const courierName = String(event.courier_name || event.courier || '').trim();
 
     if (!orderId && !srOrderId && !awbCode && !shipmentId) {
-      return NextResponse.json(
-        { error: 'Missing tracking/order identifier in webhook payload' },
-        { status: 400 }
-      );
+      return NextResponse.json({
+        received: true,
+        test: true,
+        message: 'Shiprocket webhook endpoint verified.',
+      });
     }
 
     const candidateKeys = [orderId, srOrderId, awbCode, shipmentId].filter(Boolean);
