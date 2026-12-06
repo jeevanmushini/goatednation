@@ -12,8 +12,13 @@ export async function GET(req: NextRequest) {
       return NextResponse.json({ success: false, error: 'Product ID required' }, { status: 400 });
     }
 
-    const reviews = await getReviewsFromNeon(productId);
-    return NextResponse.json({ success: true, reviews: reviews || [] });
+    const reviews = (await getReviewsFromNeon(productId)) || [];
+    const sanitized = reviews.map((r) => {
+      const rest = { ...r };
+      delete rest.authorEmail;
+      return rest;
+    });
+    return NextResponse.json({ success: true, reviews: sanitized });
   } catch (error: unknown) {
     console.error('[Reviews API] Error:', error);
     return NextResponse.json({ success: false, error: 'Failed to fetch reviews' }, { status: 500 });

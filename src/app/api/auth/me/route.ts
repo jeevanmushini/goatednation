@@ -71,25 +71,25 @@ export async function GET(req: NextRequest) {
     }
 
     const userRecord = await findUserById(payload.id);
-    const user = userRecord
-      ? {
-        id: userRecord.id,
-        name: userRecord.name,
-        email: userRecord.email,
-        role: userRecord.role,
-        avatar: userRecord.avatar,
-        provider: userRecord.provider,
-        createdAt: userRecord.createdAt,
-      }
-      : {
-        id: payload.id,
-        name: payload.name,
-        email: payload.email,
-        role: payload.role,
-        avatar: payload.avatar || '',
-        provider: payload.provider,
-        createdAt: new Date().toISOString(),
-      };
+    if (!userRecord) {
+      return NextResponse.json({
+        success: false,
+        user: null,
+        isAuthenticated: false,
+        role: 'GUEST',
+        isAdmin: false,
+        message: 'User account no longer exists.',
+      });
+    }
+    const user = {
+      id: userRecord.id,
+      name: userRecord.name,
+      email: userRecord.email,
+      role: userRecord.role,
+      avatar: userRecord.avatar,
+      provider: userRecord.provider,
+      createdAt: userRecord.createdAt,
+    };
 
     return NextResponse.json({
       success: true,

@@ -27,9 +27,10 @@ export async function POST(
       );
     }
 
-    if (String(order.status || '').toUpperCase() !== 'NDR') {
+    const stUpper = String(order.status || '').toUpperCase();
+    if (stUpper !== 'NDR' && stUpper !== 'UNDELIVERED') {
       return NextResponse.json(
-        { success: false, error: 'Re-attempt scheduling is only available for orders in NDR state.' },
+        { success: false, error: 'Re-attempt scheduling is only available for orders in NDR or UNDELIVERED state.' },
         { status: 400 }
       );
     }
@@ -44,6 +45,8 @@ export async function POST(
     const body = await req.json().catch(() => ({}));
     const action = body.action === 'return' ? 'return' : 'reattempt';
     const rescheduledDate = body.rescheduledDate ? String(body.rescheduledDate).trim() : undefined;
+    const phone = body.phone ? String(body.phone).trim() : undefined;
+    const instructions = body.instructions ? String(body.instructions).trim() : undefined;
 
     const result = await retryNDRDelivery(order.awbCode, action, rescheduledDate);
     if (!result.success) {
@@ -59,7 +62,7 @@ export async function POST(
       shipmentId: order.shipmentId || '',
       status: 'NDR',
       eventType: `CUSTOMER_NDR_${action.toUpperCase()}`,
-      details: { rescheduledDate, requestedBy: callerEmail },
+      details: { rescheduledDate, phone, instructions, requestedBy: callerEmail },
     });
 
     return NextResponse.json({

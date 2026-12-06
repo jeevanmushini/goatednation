@@ -73,8 +73,8 @@ export const useCartStore = create<CartState>()(
           couponError: failsMin && nextItems.length > 0 && coupon?.minOrderAmount
             ? `Coupon ${coupon.code} removed (minimum order ₹${coupon.minOrderAmount.toLocaleString('en-IN')}).`
             : failsMin
-            ? null
-            : get().couponError,
+              ? null
+              : get().couponError,
         });
       },
 
@@ -105,8 +105,8 @@ export const useCartStore = create<CartState>()(
           couponError: failsMin && updatedItems.length > 0 && coupon?.minOrderAmount
             ? `Coupon ${coupon.code} removed (minimum order ₹${coupon.minOrderAmount.toLocaleString('en-IN')}).`
             : failsMin
-            ? null
-            : get().couponError,
+              ? null
+              : get().couponError,
         });
       },
 
@@ -233,7 +233,7 @@ export const useCartStore = create<CartState>()(
       name: 'goatednation-cart-storage',
       storage: createJSONStorage(() =>
         typeof window !== 'undefined'
-          ? sessionStorage
+          ? localStorage
           : {
             getItem: () => null,
             setItem: () => { },

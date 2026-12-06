@@ -32,18 +32,29 @@ export const SearchModal: React.FC<SearchModalProps> = ({ isOpen, onClose }) => 
     );
   }, [query, allProducts]);
 
-  // Handle escape key
+  // Handle escape key & sync CMS on open
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'Escape') onClose();
     };
+    const prevOverflow = document.body.style.overflow;
     if (isOpen) {
+      void useCmsStore.getState().syncFromServer();
+      const id = requestAnimationFrame(() => setQuery(''));
       window.addEventListener('keydown', handleKeyDown);
-      document.body.style.overflow = 'hidden';
+      if (prevOverflow !== 'hidden') {
+        document.body.style.overflow = 'hidden';
+      }
+      return () => {
+        cancelAnimationFrame(id);
+        window.removeEventListener('keydown', handleKeyDown);
+        if (prevOverflow !== 'hidden') {
+          document.body.style.overflow = prevOverflow;
+        }
+      };
     }
     return () => {
       window.removeEventListener('keydown', handleKeyDown);
-      document.body.style.overflow = 'unset';
     };
   }, [isOpen, onClose]);
 
@@ -59,8 +70,14 @@ export const SearchModal: React.FC<SearchModalProps> = ({ isOpen, onClose }) => 
   ];
 
   return (
-    <div className="fixed inset-0 z-50 flex items-start justify-center pt-20 bg-black/60 px-4">
-      <div className="relative w-full max-w-2xl bg-[#121212] border border-[#2A2A2A] rounded-2xl shadow-2xl overflow-hidden animate-in fade-in zoom-in-95 duration-200">
+    <div
+      onClick={onClose}
+      className="fixed inset-0 z-50 flex items-start justify-center pt-20 bg-black/60 px-4"
+    >
+      <div
+        onClick={(e) => e.stopPropagation()}
+        className="relative w-full max-w-2xl bg-[#121212] border border-[#2A2A2A] rounded-2xl shadow-2xl overflow-hidden animate-in fade-in zoom-in-95 duration-200"
+      >
         {/* Search Input Bar */}
         <div className="flex items-center px-6 py-4 border-b border-[#222222]">
           <Search className="w-5 h-5 text-[#DC2626] mr-3 shrink-0" />
@@ -131,6 +148,10 @@ export const SearchModal: React.FC<SearchModalProps> = ({ isOpen, onClose }) => 
                       alt={product.title}
                       fill
                       sizes="64px"
+                      unoptimized={
+                        (product.images[0] || '').startsWith('data:') ||
+                        (product.images[0] || '').startsWith('/uploads/')
+                      }
                       className="object-cover group-hover:scale-105 transition-transform duration-300"
                     />
                   </div>
@@ -145,12 +166,21 @@ export const SearchModal: React.FC<SearchModalProps> = ({ isOpen, onClose }) => 
                       <span className="text-sm font-bold text-white font-mono">
                         ₹{product.price.toLocaleString('en-IN')}
                       </span>
-                      <span className="text-xs text-[#666666] line-through font-mono">
-                        ₹{product.originalPrice.toLocaleString('en-IN')}
-                      </span>
-                      <span className="text-[10px] font-mono bg-[#DC2626]/10 text-[#DC2626] px-1.5 py-0.5 rounded font-bold">
-                        {product.discountPercent}% OFF
-                      </span>
+                      {product.originalPrice > product.price && (
+                        <>
+                          <span className="text-xs text-[#666666] line-through font-mono">
+                            ₹{product.originalPrice.toLocaleString('en-IN')}
+                          </span>
+                          <span className="text-[10px] font-mono bg-[#DC2626]/10 text-[#DC2626] px-1.5 py-0.5 rounded font-bold">
+                            {product.discountPercent ??
+                              Math.round(
+                                ((product.originalPrice - product.price) / product.originalPrice) *
+                                  100
+                              )}
+                            % OFF
+                          </span>
+                        </>
+                      )}
                     </div>
                   </div>
                   <ArrowRight className="w-4 h-4 text-[#555555] group-hover:text-[#DC2626] transition-colors shrink-0" />

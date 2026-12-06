@@ -98,13 +98,13 @@ export function getOrderConfirmationEmailHtml(params: OrderConfirmationParams): 
       <tr>
         <td style="padding-bottom: 6px;">
           <h1 style="margin: 0; font-family: 'Courier New', Courier, monospace; font-size: 22px; font-weight: 800; letter-spacing: 0.08em; text-transform: uppercase; color: #000000;">
-            ORDER #${orderId}
+            ORDER #${escapeHtml(orderId)}
           </h1>
         </td>
       </tr>
       <tr>
         <td style="font-family: 'Courier New', Courier, monospace; font-size: 11px; color: #777777; letter-spacing: 0.1em; padding-bottom: 24px;">
-          DATE: ${orderDate} &bull; CUSTOMER: ${customerName.toUpperCase()}
+          DATE: ${escapeHtml(orderDate)} &bull; CUSTOMER: ${escapeHtml(customerName.toUpperCase())}
         </td>
       </tr>
     </table>
@@ -176,12 +176,12 @@ export function getOrderConfirmationEmailHtml(params: OrderConfirmationParams): 
                   DELIVERY DESTINATION // 配送先
                 </div>
                 <div style="font-family: 'Courier New', Courier, monospace; font-size: 12px; font-weight: 700; color: #000000; margin-bottom: 4px;">
-                  ${shippingAddress.customerName || customerName}
+                  ${escapeHtml(shippingAddress.customerName || customerName)}
                 </div>
                 <div style="font-family: -apple-system, BlinkMacSystemFont, sans-serif; font-size: 11px; line-height: 1.5; color: #555555;">
-                  ${shippingAddress.address || ''}<br>
-                  ${shippingAddress.city ? `${shippingAddress.city}, ` : ''}${shippingAddress.state ? `${shippingAddress.state} ` : ''}${shippingAddress.pincode || ''}<br>
-                  ${shippingAddress.phone ? `Phone: ${shippingAddress.phone}` : ''}
+                  ${escapeHtml(shippingAddress.address || '')}<br>
+                  ${shippingAddress.city ? `${escapeHtml(shippingAddress.city)}, ` : ''}${shippingAddress.state ? `${escapeHtml(shippingAddress.state)} ` : ''}${escapeHtml(shippingAddress.pincode || '')}<br>
+                  ${shippingAddress.phone ? `Phone: ${escapeHtml(shippingAddress.phone)}` : ''}
                 </div>
               </td>
             </tr>

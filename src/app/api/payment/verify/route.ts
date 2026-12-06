@@ -101,7 +101,7 @@ export async function POST(req: NextRequest) {
               id: order.id,
               lastShippingError: `Stock check alert: ${stockRes.error || 'Insufficient stock'}`,
               items: [],
-            }).catch(() => {});
+            }).catch(() => { });
           }
         }
       }
@@ -174,8 +174,8 @@ export async function POST(req: NextRequest) {
         }
       }
 
-      // Dispatch Order Confirmation Email
-      if (order && order.userEmail) {
+      // Dispatch Order Confirmation Email (only once on PAID transition)
+      if (didTransitionToPaid && order && order.userEmail) {
         try {
           const emailItems = ((order.items as Array<Record<string, unknown>>) || []).map((i) => ({
             title: String(i.title || i.name || 'Syndicate Garment'),

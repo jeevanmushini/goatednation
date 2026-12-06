@@ -256,8 +256,8 @@ export async function POST(req: NextRequest) {
       details: shiprocketOrder,
     });
 
-    // 3. Dispatch Visual Order Confirmation & Receipt Email
-    if (payload.email) {
+    // 3. Dispatch Visual Order Confirmation & Receipt Email for COD orders (Prepaid sends on /api/payment/verify)
+    if (payload.email && payload.paymentMethod === 'COD') {
       try {
         await sendOrderConfirmationEmail({
           to: payload.email,

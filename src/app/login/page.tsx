@@ -49,8 +49,12 @@ function LoginForm() {
   // If already logged in, redirect appropriately
   useEffect(() => {
     if (isAuthenticated && user) {
-      if (redirectPath) {
-        router.push(redirectPath);
+      const safeRedirect =
+        redirectPath && redirectPath.startsWith('/') && !redirectPath.startsWith('//')
+          ? redirectPath
+          : '';
+      if (safeRedirect) {
+        router.push(safeRedirect);
       } else if (user.role === 'ADMIN') {
         router.push('/admin');
       } else {

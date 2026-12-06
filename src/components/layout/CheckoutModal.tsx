@@ -220,8 +220,9 @@ export const CheckoutModal: React.FC<CheckoutModalProps> = ({ isOpen, onClose })
 
     const generatedAwb = shipData.data?.awbCode || 'Pending Assignment';
     const assignedCourier = shipData.data?.courierName || 'Shiprocket Express';
+    const persistedOrderId = shipData.orderId || shipData.data?.channelOrderId || finalOrderId;
 
-    setOrderId(finalOrderId);
+    setOrderId(persistedOrderId);
     setAwbCode(generatedAwb);
     setCourierName(assignedCourier);
 
@@ -404,6 +405,12 @@ export const CheckoutModal: React.FC<CheckoutModalProps> = ({ isOpen, onClose })
 
   const resetAndClose = () => {
     setStep('details');
+    setCheckoutError(null);
+    setDetailsError(null);
+    setServiceability(null);
+    setOrderId('');
+    setAwbCode('');
+    setCourierName('');
     onClose();
   };
 

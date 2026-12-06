@@ -19,6 +19,7 @@ interface ZeninProduct {
   category: string;
   sizes: ProductSize[];
   colors: ProductColor[];
+  inStock: boolean;
 }
 
 interface ZeninNewArrivalsProps {
@@ -29,16 +30,18 @@ export const ZeninNewArrivals: React.FC<ZeninNewArrivalsProps> = ({ initialProdu
   const addItem = useCartStore((state) => state.addItem);
   const openDrawer = useCartStore((state) => state.openDrawer);
   const cmsProducts = useCmsStore((state) => state.products);
+  const deletedProductIds = useCmsStore((state) => state.deletedProductIds || []);
 
   // Dynamic source of truth: merge client store (with latest admin drops) and server initialProducts
   // Prioritizing the 3 updated hoodies and custom admin drops at the very front!
   const activeProducts = React.useMemo(() => {
+    const deletedSet = new Set(deletedProductIds);
     const priorityList: Product[] = [];
     const regularList: Product[] = [];
     const seen = new Set<string>();
 
     const processItem = (p: Product) => {
-      if (!p || !p.id || seen.has(p.id)) return;
+      if (!p || !p.id || deletedSet.has(p.id) || seen.has(p.id)) return;
       seen.add(p.id);
       const isCustomDrop = !p.id.startsWith('zn-') || p.id.startsWith('as-') || Boolean(p.isNewDrop);
       const isHoodieOrFeatured =
@@ -55,19 +58,17 @@ export const ZeninNewArrivals: React.FC<ZeninNewArrivalsProps> = ({ initialProdu
       }
     };
 
-    // 1. Authoritative server-published data processed first (guarantees zero hydration flicker)
+    // 1. Live client store first, then server-published fallback
+    if (cmsProducts && cmsProducts.length > 0) {
+      cmsProducts.forEach(processItem);
+    }
     if (initialProducts && initialProducts.length > 0) {
       initialProducts.forEach(processItem);
     }
 
-    // 2. Merge client store drops
-    if (cmsProducts && cmsProducts.length > 0) {
-      cmsProducts.forEach(processItem);
-    }
-
     // Priority drops (3 hoodies & admin custom drops) ALWAYS stay at the very beginning!
     return [...priorityList, ...regularList];
-  }, [cmsProducts, initialProducts]);
+  }, [cmsProducts, deletedProductIds, initialProducts]);
 
   // Compute products to display in the New Arrivals grid dynamically from active Neon DB / CMS products
   const products: ZeninProduct[] = React.useMemo(() => {
@@ -86,12 +87,14 @@ export const ZeninNewArrivals: React.FC<ZeninNewArrivalsProps> = ({ initialProdu
       category: p.category,
       sizes: p.sizes && p.sizes.length > 0 ? p.sizes : ['L'],
       colors: p.colors && p.colors.length > 0 ? p.colors : [{ name: 'Onyx Black', hex: '#111111', class: 'bg-[#111111]' }],
+      inStock: p.inStock !== false && (p.stockCount == null || p.stockCount > 0),
     }));
   }, [activeProducts]);
 
   const handleQuickAdd = (p: ZeninProduct, e: React.MouseEvent) => {
     e.preventDefault();
     e.stopPropagation();
+    if (!p.inStock) return;
     addItem(
       {
         productId: p.id,
@@ -175,10 +178,11 @@ const ProductCard: React.FC<{
         {/* Quick Add overlay button (sibling to Link, never nested) */}
         <button
           type="button"
+          disabled={!product.inStock}
           onClick={(e) => onQuickAdd(product, e)}
-          className="absolute bottom-2 right-2 z-10 px-2.5 py-1 bg-black/90 hover:bg-black text-white text-[9px] sm:text-[10px] font-mono uppercase tracking-wider rounded opacity-100 sm:opacity-0 sm:group-hover:opacity-100 transition-all duration-200 shadow-md active:scale-95 cursor-pointer"
+          className="absolute bottom-2 right-2 z-10 px-2.5 py-1 bg-black/90 hover:bg-black text-white text-[9px] sm:text-[10px] font-mono uppercase tracking-wider rounded opacity-100 sm:opacity-0 sm:group-hover:opacity-100 transition-all duration-200 shadow-md active:scale-95 cursor-pointer disabled:opacity-60 disabled:cursor-not-allowed"
         >
-          + Quick Add
+          {product.inStock ? '+ Quick Add' : 'Sold Out'}
         </button>
       </div>
 
