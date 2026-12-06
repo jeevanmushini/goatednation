@@ -64,6 +64,7 @@ export async function GET(
       redirect: safeRedirect,
       nonce,
       redirectUri,
+      iat: Date.now(),
     })
   ).toString('base64url');
   const sig = crypto.createHmac('sha256', OAUTH_STATE_SECRET).update(payload).digest('base64url');
@@ -75,12 +76,17 @@ export async function GET(
     redirectUri
   )}&response_type=code&scope=openid%20email%20profile&access_type=offline&prompt=select_account&state=${encodeURIComponent(state)}`;
 
+  const hostname = new URL(siteUrl).hostname;
+  const cookieDomain = hostname.endsWith('goatednation.com') ? '.goatednation.com' : undefined;
+
   const res = NextResponse.redirect(googleAuthUrl);
+  res.headers.set('Cache-Control', 'no-store, no-cache, must-revalidate');
   res.cookies.set('oauth_nonce', nonce, {
     httpOnly: true,
     secure: process.env.NODE_ENV === 'production',
     sameSite: 'lax',
     path: '/',
+    ...(cookieDomain ? { domain: cookieDomain } : {}),
     maxAge: 600, // 10 minutes
   });
   return res;

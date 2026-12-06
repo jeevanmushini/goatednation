@@ -68,7 +68,15 @@ export async function GET(req: NextRequest) {
     }
 
     const parsed = JSON.parse(Buffer.from(payloadB64, 'base64url').toString('utf8'));
+    if (parsed.iat && Date.now() - Number(parsed.iat) > 15 * 60 * 1000) {
+      return NextResponse.redirect(`${siteUrl}/login?error=OAuthStateExpired`);
+    }
     if (!expectedNonce || parsed.nonce !== expectedNonce) {
+      console.warn('[OAuth Callback] Nonce mismatch:', {
+        hasCookie: Boolean(expectedNonce),
+        host: req.headers.get('host'),
+        fwdHost: req.headers.get('x-forwarded-host'),
+      });
       return NextResponse.redirect(`${siteUrl}/login?error=OAuthCsrfMismatch`);
     }
     if (parsed.redirect && typeof parsed.redirect === 'string') {
@@ -161,13 +169,25 @@ export async function GET(req: NextRequest) {
       provider: user.provider,
     });
 
+    const hostname = new URL(siteUrl).hostname;
+    const cookieDomain = hostname.endsWith('goatednation.com') ? '.goatednation.com' : undefined;
+
     const redirectResponse = NextResponse.redirect(`${siteUrl}${redirectTo}`);
-    redirectResponse.cookies.delete('oauth_nonce');
+    redirectResponse.headers.set('Cache-Control', 'no-store, no-cache, must-revalidate');
+    redirectResponse.cookies.set('oauth_nonce', '', {
+      httpOnly: true,
+      secure: process.env.NODE_ENV === 'production',
+      sameSite: 'lax',
+      path: '/',
+      ...(cookieDomain ? { domain: cookieDomain } : {}),
+      maxAge: 0,
+    });
     redirectResponse.cookies.set('auth_token', token, {
       httpOnly: true,
       secure: process.env.NODE_ENV === 'production',
       sameSite: 'lax',
       path: '/',
+      ...(cookieDomain ? { domain: cookieDomain } : {}),
       maxAge: 7 * 24 * 60 * 60,
     });
 
