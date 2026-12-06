@@ -74,8 +74,8 @@ export default function AccountPage() {
             )}
 
             <button
-              onClick={() => {
-                logout();
+              onClick={async () => {
+                await logout();
                 router.push('/login');
               }}
               className="px-4 py-2 rounded-lg border border-[#D0D0D0] hover:border-black hover:bg-black hover:text-white text-xs font-mono uppercase tracking-wider transition-colors flex items-center space-x-2"

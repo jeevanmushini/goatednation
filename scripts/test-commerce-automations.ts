@@ -129,9 +129,12 @@ async function runTestSuite() {
   const captureData = await captureRes.json();
   assert(captureData.cartId, 'TC-COMM-04 FAIL: Expected cartId in response');
 
-  const restoreReq = new NextRequest(`http://localhost:3000/api/cart/abandoned?id=${captureData.cartId}`, {
-    method: 'GET',
-  });
+  const restoreReq = new NextRequest(
+    `http://localhost:3000/api/cart/abandoned?id=${captureData.cartId}&token=${encodeURIComponent(captureData.recoveryToken || '')}`,
+    {
+      method: 'GET',
+    }
+  );
   const restoreRes = await abandonedCartGetHandler(restoreReq);
   assert.strictEqual(restoreRes.status, 200, 'TC-COMM-04 FAIL: Abandoned cart restore returned non-200');
   const restoreData = await restoreRes.json();

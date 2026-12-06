@@ -12,13 +12,15 @@ export const PincodeChecker: React.FC = () => {
 
   const handleCheck = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!pincode || pincode.length !== 6) {
+    if (!/^[1-9][0-9]{5}$/.test(pincode)) {
+      setResult(null);
       setError('Enter a valid 6-digit Indian pincode');
       return;
     }
 
     setLoading(true);
     setError(null);
+    setResult(null);
 
     try {
       const res = await fetch('/api/shipping/serviceability', {
@@ -59,6 +61,7 @@ export const PincodeChecker: React.FC = () => {
           onChange={(e) => {
             const val = e.target.value.replace(/\D/g, '');
             setPincode(val);
+            if (result) setResult(null);
             if (error) setError(null);
           }}
           placeholder="Enter Delivery Pincode (e.g. 400050)"

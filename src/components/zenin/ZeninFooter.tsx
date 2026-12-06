@@ -14,17 +14,18 @@ export const ZeninFooter: React.FC = () => {
     e.preventDefault();
     if (!email.trim()) return;
     try {
-      await fetch('/api/newsletter', {
+      const res = await fetch('/api/newsletter', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ email: email.trim() }),
       });
+      if (!res.ok) return;
+      setSubscribed(true);
+      setEmail('');
+      setTimeout(() => setSubscribed(false), 4000);
     } catch {
-      // ignore
+      // ignore network error without false success
     }
-    setSubscribed(true);
-    setEmail('');
-    setTimeout(() => setSubscribed(false), 4000);
   };
 
   return (

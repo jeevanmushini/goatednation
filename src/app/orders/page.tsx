@@ -322,14 +322,13 @@ function OrdersContent() {
     );
   }
 
-  const activeOrders = orders.filter((o) => {
-    const st = (o.status || '').toUpperCase();
-    return !st.includes('DELIVERED') && !st.includes('CANCEL') && !st.includes('REFUND');
-  });
-  const pastOrders = orders.filter((o) => {
-    const st = (o.status || '').toUpperCase();
-    return st.includes('DELIVERED') || st.includes('CANCEL') || st.includes('REFUND');
-  });
+  const isOrderPast = (status?: string) => {
+    const st = (status || '').toUpperCase();
+    const isDelivered = st.includes('DELIVERED') && !st.includes('UNDELIVERED');
+    return isDelivered || st.includes('CANCEL') || st.includes('REFUND');
+  };
+  const activeOrders = orders.filter((o) => !isOrderPast(o.status));
+  const pastOrders = orders.filter((o) => isOrderPast(o.status));
 
   const renderOrderCard = (order: UserOrder, isPast = false) => {
     const statusStr = (order.status || 'CONFIRMED').toUpperCase();

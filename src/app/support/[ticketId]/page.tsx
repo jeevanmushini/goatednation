@@ -229,11 +229,11 @@ function TicketThreadContent({ ticketId }: { ticketId: string }) {
         {/* Top Navigation */}
         <div className="mb-6 flex items-center justify-between">
           <Link
-            href="/settings"
+            href="/support"
             className="inline-flex items-center space-x-1.5 text-xs text-[#666666] hover:text-black uppercase font-bold tracking-wider"
           >
             <ArrowLeft className="w-4 h-4" />
-            <span>Back to Settings</span>
+            <span>Back to Support Desk</span>
           </Link>
 
           <span className="text-[10px] text-[#888888] uppercase tracking-widest">

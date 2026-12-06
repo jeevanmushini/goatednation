@@ -29,9 +29,9 @@ const heroFile = fs.readFileSync(path.join(ROOT, 'src/components/zenin/ZeninHero
 
 test('Hero Floating Bottoms has MOBILE_POSITIONS with clean preview peeks', () => {
   assert(heroFile.includes('MOBILE_POSITIONS'), 'MOBILE_POSITIONS definition missing');
-  assert(heroFile.includes('[-1]: { x: -56'), 'Left peek offset missing');
+  assert(heroFile.includes('[-1]: { x: -58'), 'Left peek offset missing');
   assert(heroFile.includes('[0]: { x: 0'), 'Center active pant position missing');
-  assert(heroFile.includes('[1]: { x: 56'), 'Right peek offset missing');
+  assert(heroFile.includes('[1]: { x: 58'), 'Right peek offset missing');
 });
 
 test('Hero Floating Bottoms preserves vertical native scrolling (pan-y)', () => {

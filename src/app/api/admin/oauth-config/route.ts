@@ -40,8 +40,12 @@ export async function POST(req: NextRequest) {
     const body = await req.json();
     const { googleClientId, googleClientSecret } = body;
 
-    // Persist to Neon Postgres app_settings (works in serverless and preserves state across deploys, BUG-07)
-    if (googleClientId !== undefined && googleClientId.trim() !== '') {
+    // Persist to Neon Postgres app_settings (ignore masked placeholder values containing '...')
+    if (
+      googleClientId !== undefined &&
+      googleClientId.trim() !== '' &&
+      !googleClientId.includes('...')
+    ) {
       await saveSettingToNeon('GOOGLE_CLIENT_ID', googleClientId.trim());
       process.env.GOOGLE_CLIENT_ID = googleClientId.trim();
     }

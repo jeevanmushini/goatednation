@@ -85,9 +85,15 @@ export const ProductReviewsSection: React.FC<ProductReviewsSectionProps> = ({
   const stats = useMemo(() => {
     const total = reviews.length;
     if (total === 0) {
-      return { average: 5.0, total: 0, distribution: { 5: 0, 4: 0, 3: 0, 2: 0, 1: 0 } };
+      return {
+        average: 0,
+        total: 0,
+        trueToSizePct: 0,
+        distribution: { 5: 0, 4: 0, 3: 0, 2: 0, 1: 0 },
+      };
     }
     const sum = reviews.reduce((acc, r) => acc + (r.rating || 5), 0);
+    const trueToSizeCount = reviews.filter((r) => r.fitFeedback === 'TRUE_TO_SIZE').length;
     const dist: Record<number, number> = { 5: 0, 4: 0, 3: 0, 2: 0, 1: 0 };
     reviews.forEach((r) => {
       const star = Math.min(5, Math.max(1, Math.round(r.rating || 5)));
@@ -96,6 +102,7 @@ export const ProductReviewsSection: React.FC<ProductReviewsSectionProps> = ({
     return {
       average: Number((sum / total).toFixed(1)),
       total,
+      trueToSizePct: Math.round((trueToSizeCount / total) * 100),
       distribution: dist,
     };
   }, [reviews]);
@@ -213,8 +220,14 @@ export const ProductReviewsSection: React.FC<ProductReviewsSectionProps> = ({
             Based on <span className="font-bold text-black">{stats.total} verified</span> reviews
           </p>
           <div className="mt-4 pt-4 border-t border-[#EAEAEA] w-full text-[11px] font-mono text-[#555555]">
-            <span className="text-[#16A34A] font-bold">95%</span> of buyers reported{' '}
-            <span className="font-semibold text-black">True to Size (Oversized Boxy Fit)</span>.
+            {stats.total > 0 ? (
+              <>
+                <span className="text-[#16A34A] font-bold">{stats.trueToSizePct}%</span> of buyers reported{' '}
+                <span className="font-semibold text-black">True to Size (Oversized Boxy Fit)</span>.
+              </>
+            ) : (
+              <span>No fit feedback recorded yet.</span>
+            )}
           </div>
         </div>
 

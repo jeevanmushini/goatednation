@@ -114,7 +114,7 @@ export default function PoliciesLayout({ children }: { children: React.ReactNode
         {/* Layout Grid: Sidebar + Legal Content */}
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 lg:gap-12 items-start">
           {/* Sticky Sidebar Navigation (Hidden during Print) */}
-          <aside className="lg:col-span-4 xl:col-span-3 sticky top-24 print:hidden">
+          <aside className="lg:col-span-4 xl:col-span-3 lg:sticky lg:top-24 print:hidden">
             <div className="bg-white border border-[#E5E5E5] rounded-xl p-5 shadow-xs space-y-4">
               <div className="border-b border-[#F0F0F0] pb-3">
                 <span className="text-[10px] font-mono uppercase tracking-[0.25em] text-[#DC2626] font-bold block mb-1">

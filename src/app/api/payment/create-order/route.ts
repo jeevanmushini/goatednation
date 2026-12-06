@@ -133,7 +133,7 @@ export async function POST(req: NextRequest) {
     const { keyId } = getRazorpayKeys();
 
     // Persist pre-payment PENDING order intent so webhooks & verify have full context (SHIP-06)
-    await saveOrderToNeon({
+    const persisted = await saveOrderToNeon({
       id: order.id,
       userEmail: body.customerEmail || body.notes?.email,
       razorpayOrderId: order.id,
@@ -144,9 +144,13 @@ export async function POST(req: NextRequest) {
       shippingCharge: shipping,
       discountAmount,
       couponCode: appliedCouponCode,
-    }).catch((err) => {
-      console.warn('[Payment Create Order] Failed to persist pending order:', err);
     });
+    if (!persisted && process.env.NODE_ENV === 'production') {
+      return NextResponse.json(
+        { success: false, error: 'Failed to persist pending order intent. Please retry.' },
+        { status: 500 }
+      );
+    }
 
     return NextResponse.json({
       success: true,
