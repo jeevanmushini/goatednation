@@ -46,12 +46,14 @@ export const ZeninHeader: React.FC = () => {
       { id: 'contact', label: 'Contact', href: '/about', order: 5, enabled: true },
     ];
     const seedIds = new Set(['nav-1', 'nav-2', 'nav-3', 'nav-4', 'nav-5', 'nav-6']);
+    const seedLabels = new Set(['ALL DROPS', 'OVERSIZED TEES', 'HOODIES', 'ACID WASH', 'OUTERWEAR', 'MANIFESTO']);
     const coreHrefs = new Set(coreLinks.map((l) => l.href.toLowerCase()));
     const customLinks = (cmsNavigation || [])
       .filter(
         (item) =>
           item.enabled !== false &&
           !seedIds.has(item.id) &&
+          !seedLabels.has(item.label.trim().toUpperCase()) &&
           !coreHrefs.has(item.href.toLowerCase()) &&
           item.label.toLowerCase() !== 'categories'
       )
