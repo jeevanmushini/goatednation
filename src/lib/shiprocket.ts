@@ -490,7 +490,8 @@ export async function getShipmentRates(
  * Create a Shiprocket order and generate a shipment.
  */
 export async function createShiprocketOrder(
-  payload: ShippingOrderPayload
+  payload: ShippingOrderPayload,
+  options?: { autoAssignAwb?: boolean }
 ): Promise<CreateOrderResponse> {
   // Sanitize 10-digit Indian mobile number & validate pincode/state (SHIP-05)
   const sanitizedPhone = (payload.phone || '').replace(/\D/g, '').slice(-10);
@@ -552,8 +553,9 @@ export async function createShiprocketOrder(
         let awbCode = data.awb_code || '';
         let courierName = data.courier_name || '';
 
-        // Auto-assign AWB if shipment_id is returned without AWB (SHIP-04)
-        if (!awbCode && data.shipment_id) {
+        // Keep newly created orders in Shiprocket's "NEW" state by default.
+        // AWB assignment moves an order to "READY TO SHIP", so only auto-assign when explicitly requested.
+        if (options?.autoAssignAwb && !awbCode && data.shipment_id) {
           try {
             const isCod = payload.paymentMethod === 'COD' ? 1 : 0;
             const pickupPincode = getPickupPincode();
