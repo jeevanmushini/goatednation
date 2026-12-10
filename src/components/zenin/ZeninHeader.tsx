@@ -38,18 +38,25 @@ export const ZeninHeader: React.FC = () => {
   const settings = useCmsStore((state) => state.settings);
 
   const navLinks = useMemo(() => {
-    if (cmsNavigation && cmsNavigation.length > 0) {
-      return [...cmsNavigation]
-        .filter((item) => item.enabled !== false)
-        .sort((a, b) => (a.order ?? 0) - (b.order ?? 0));
-    }
-    return [
+    const coreLinks = [
       { id: 'home', label: 'Home', href: '/', order: 1, enabled: true },
       { id: 'all', label: 'All Products', href: '/collections', order: 2, enabled: true },
       { id: 'new', label: 'New Arrivals', href: '/#new-arrivals', order: 3, enabled: true },
       { id: 'cats', label: 'Categories', href: '/collections', order: 4, enabled: true, hasDropdown: true },
       { id: 'contact', label: 'Contact', href: '/about', order: 5, enabled: true },
     ];
+    const seedIds = new Set(['nav-1', 'nav-2', 'nav-3', 'nav-4', 'nav-5', 'nav-6']);
+    const coreHrefs = new Set(coreLinks.map((l) => l.href.toLowerCase()));
+    const customLinks = (cmsNavigation || [])
+      .filter(
+        (item) =>
+          item.enabled !== false &&
+          !seedIds.has(item.id) &&
+          !coreHrefs.has(item.href.toLowerCase()) &&
+          item.label.toLowerCase() !== 'categories'
+      )
+      .sort((a, b) => (a.order ?? 0) - (b.order ?? 0));
+    return [...coreLinks, ...customLinks];
   }, [cmsNavigation]);
 
   const categoriesList: { name: string; slug: string }[] = useMemo(() => {
