@@ -88,6 +88,7 @@ export async function POST(req: NextRequest) {
         sellingPrice: Number(prod.price),
         size: item.size,
         color: item.color,
+        image: prod.images?.[0],
       });
     }
 

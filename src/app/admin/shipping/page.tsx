@@ -994,7 +994,7 @@ export default function AdminShippingPage() {
                           </td>
 
                           {/* Destination & Parcel */}
-                          <td className="p-3.5 align-top max-w-[220px]">
+                          <td className="p-3.5 align-top max-w-[240px]">
                             <div className="font-semibold text-black truncate">
                               {addr.customerName || addr.name || 'Collector'}
                             </div>
@@ -1006,6 +1006,38 @@ export default function AdminShippingPage() {
                               {totalUnits} {totalUnits === 1 ? 'item' : 'items'} &bull;{' '}
                               <span className="text-black font-semibold">{parcelWeight} kg</span>
                             </div>
+                            {order.items?.length > 0 && (
+                              <div className="mt-1.5 space-y-1">
+                                {order.items.map((item, idx) => {
+                                  const qty = item.units || item.quantity || 1;
+                                  const rawSize = item.size?.trim().toUpperCase();
+                                  const skuSuffix = item.sku?.includes('-')
+                                    ? item.sku.split('-').pop()?.trim().toUpperCase()
+                                    : undefined;
+                                  const sizeLabel =
+                                    rawSize ||
+                                    (skuSuffix && skuSuffix !== 'STD' && skuSuffix !== 'SKU'
+                                      ? skuSuffix
+                                      : 'STD');
+                                  return (
+                                    <div
+                                      key={idx}
+                                      className="flex items-center gap-1.5 text-[10px] text-[#333333]"
+                                    >
+                                      <span className="font-bold text-black shrink-0">
+                                        {qty}x
+                                      </span>
+                                      <span className="truncate">
+                                        {item.name || item.title || 'Garment'}
+                                      </span>
+                                      <span className="px-1.5 py-0.5 rounded bg-black text-white text-[8px] font-black uppercase tracking-wider shrink-0">
+                                        {sizeLabel}
+                                      </span>
+                                    </div>
+                                  );
+                                })}
+                              </div>
+                            )}
                           </td>
 
                           {/* Shiprocket IDs & Courier */}

@@ -108,7 +108,14 @@ export async function POST(req: NextRequest) {
 
       if (catalog.length > 0) {
         let computedSubtotal = 0;
-        const resolved: ShippingOrderPayload['items'] = [];
+        const resolved: Array<
+          ShippingOrderPayload['items'][number] & {
+            productId?: string;
+            size?: string;
+            color?: string;
+            image?: string;
+          }
+        > = [];
         for (const item of payload.items) {
           const baseProductId = item.sku?.includes('-')
             ? item.sku.split('-').slice(0, -1).join('-')
@@ -136,11 +143,18 @@ export async function POST(req: NextRequest) {
             );
           }
           computedSubtotal += Number(prod.price) * units;
+          const rawItem = item as { size?: string; color?: string };
+          const skuSuffix = item.sku?.includes('-') ? item.sku.split('-').pop() : undefined;
+          const resolvedSize = rawItem.size || (skuSuffix && skuSuffix !== 'STD' && skuSuffix !== 'SKU' ? skuSuffix : undefined);
           resolved.push({
+            productId: prod.id,
             name: prod.title,
             sku: item.sku || `${prod.id}-STD`,
             units,
             sellingPrice: Number(prod.price),
+            ...(resolvedSize ? { size: resolvedSize } : {}),
+            ...(rawItem.color ? { color: rawItem.color } : {}),
+            ...(prod.images?.[0] ? { image: prod.images[0] } : {}),
           });
         }
 
