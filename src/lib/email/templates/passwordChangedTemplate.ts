@@ -1,4 +1,4 @@
-import { renderEmailLayout } from './baseTemplate';
+import { renderEmailLayout, escapeHtml } from './baseTemplate';
 
 export interface PasswordChangedEmailParams {
   name?: string;
@@ -14,9 +14,9 @@ export function getPasswordChangedEmailHtml({
   timestamp,
   device,
 }: PasswordChangedEmailParams): string {
-  const customerName = name ? name.toUpperCase() : 'MEMBER';
-  const eventTime = timestamp || new Date().toUTCString();
-  const deviceSummary = device || 'Web Browser';
+  const customerName = escapeHtml(name ? name.toUpperCase() : 'MEMBER');
+  const eventTime = escapeHtml(timestamp || new Date().toUTCString());
+  const deviceSummary = escapeHtml(device || 'Web Browser');
 
   const content = `
     <!-- Top Header -->

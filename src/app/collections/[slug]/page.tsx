@@ -84,6 +84,7 @@ export default function CategoryCollectionPage({
   const cmsCategories = useCmsStore((state) => state.categories);
   const cmsProducts = useCmsStore((state) => state.products);
   const deletedProductIds = useCmsStore((state) => state.deletedProductIds || []);
+  const [isSyncing, setIsSyncing] = React.useState(() => cmsProducts.length === 0);
 
   const allCategories = cmsCategories;
   const allProducts = React.useMemo(() => {
@@ -95,7 +96,10 @@ export default function CategoryCollectionPage({
   }, [cmsProducts, deletedProductIds]);
 
   React.useEffect(() => {
-    useCmsStore.getState().syncFromServer(true);
+    useCmsStore
+      .getState()
+      .syncFromServer(true)
+      .finally(() => setIsSyncing(false));
   }, []);
 
   if (slug === 'all-products' || slug === 'all') {
@@ -167,7 +171,17 @@ export default function CategoryCollectionPage({
         </div>
 
         {/* Product Grid */}
-        {displayProducts.length > 0 ? (
+        {isSyncing && displayProducts.length === 0 ? (
+          <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-4 sm:gap-6">
+            {Array.from({ length: 8 }).map((_, idx) => (
+              <div key={idx} className="animate-pulse space-y-3">
+                <div className="aspect-[3/4] rounded-md bg-[#F0F0F0]" />
+                <div className="h-3 w-3/4 rounded bg-[#F0F0F0]" />
+                <div className="h-3 w-1/2 rounded bg-[#F0F0F0]" />
+              </div>
+            ))}
+          </div>
+        ) : displayProducts.length > 0 ? (
           <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-4 sm:gap-6">
             {displayProducts.map((p) => (
               <ProductCard key={p.id} product={p} />

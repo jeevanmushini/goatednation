@@ -382,7 +382,12 @@ export const ProductReviewsSection: React.FC<ProductReviewsSectionProps> = ({
 
       {/* Review Submission Modal */}
       {isModalOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4">
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-label="Write a verified review"
+          className="fixed inset-0 z-50 flex items-center justify-center p-4"
+        >
           <div
             className="fixed inset-0 bg-black/60 backdrop-blur-xs"
             onClick={() => !isSubmitting && setIsModalOpen(false)}
@@ -400,8 +405,10 @@ export const ProductReviewsSection: React.FC<ProductReviewsSectionProps> = ({
                 <p className="text-xs text-[#888888] truncate max-w-xs">{productTitle}</p>
               </div>
               <button
+                type="button"
                 onClick={() => setIsModalOpen(false)}
                 disabled={isSubmitting}
+                aria-label="Close review modal"
                 className="p-1 rounded-md text-[#888888] hover:text-black hover:bg-zinc-100 transition-colors"
               >
                 <X className="w-5 h-5" />
@@ -436,6 +443,7 @@ export const ProductReviewsSection: React.FC<ProductReviewsSectionProps> = ({
                       <button
                         type="button"
                         key={star}
+                        aria-label={`Rate ${star} out of 5 stars`}
                         onClick={() => setFormRating(star)}
                         onMouseEnter={() => setHoverRating(star)}
                         onMouseLeave={() => setHoverRating(0)}

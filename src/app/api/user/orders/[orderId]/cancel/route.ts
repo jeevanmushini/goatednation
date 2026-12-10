@@ -4,10 +4,7 @@ import {
   getOrderByIdFromNeon,
   updateOrderStatusInNeon,
   claimOrderCancelling,
-  restoreProductStock,
-  claimOrderStockRestored,
-  claimOrderCouponRestored,
-  decrementCouponUsageInNeon,
+  restoreOrderInventoryAndCoupon,
   saveOrderToNeon,
 } from '@/lib/db/neon';
 import { cancelShiprocketOrder } from '@/lib/shiprocket';
@@ -105,6 +102,7 @@ export async function POST(
       );
       if (!refundRes.success) {
         await updateOrderStatusInNeon(order.id, 'CANCELLED').catch(() => { });
+        await restoreOrderInventoryAndCoupon(order).catch(() => {});
         return NextResponse.json(
           {
             success: false,
@@ -128,36 +126,12 @@ export async function POST(
       items: [],
     });
 
-    const orderItems = (order.items || []) as Array<{
-      productId?: string;
-      sku?: string;
-      quantity?: number;
-      units?: number;
-    }>;
-    if (orderItems.length > 0) {
-      const canRestoreStock = await claimOrderStockRestored(order.id).catch(() => false);
-      if (canRestoreStock) {
-        await restoreProductStock(
-          orderItems.map((i) => ({
-            productId: i.productId ? String(i.productId) : undefined,
-            sku: i.sku ? String(i.sku) : undefined,
-            quantity: Number(i.quantity || i.units || 1),
-          }))
-        ).catch(() => {});
-      }
-    }
-
-    if (order.couponCode) {
-      const canRestoreCoupon = await claimOrderCouponRestored(order.id).catch(() => false);
-      if (canRestoreCoupon) {
-        await decrementCouponUsageInNeon(order.couponCode).catch(() => {});
-      }
-    }
+    await restoreOrderInventoryAndCoupon(order).catch(() => {});
 
     recordShipmentEvent({
       orderId: order.id,
       awbCode: order.awbCode || '',
-      shipmentId: order.shiprocketOrderId || '',
+      shipmentId: order.shipmentId || '',
       status: finalStatus,
       eventType: 'ORDER_CANCELLED',
       details: { reason, refundId, cancelledBy: callerEmail },

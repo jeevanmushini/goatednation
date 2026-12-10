@@ -92,9 +92,15 @@ export async function POST(req: NextRequest) {
       });
     }
 
-    if (body.couponCode) {
-      const couponRes = await validateCouponInNeon(body.couponCode, subtotal);
-      if (couponRes.valid && couponRes.discountAmount) {
+    if (body.couponCode && body.couponCode.trim()) {
+      const couponRes = await validateCouponInNeon(body.couponCode.trim(), subtotal);
+      if (!couponRes.valid) {
+        return NextResponse.json(
+          { success: false, error: couponRes.error || 'Invalid or expired coupon code.' },
+          { status: 400 }
+        );
+      }
+      if (couponRes.discountAmount) {
         discountAmount = couponRes.discountAmount;
         appliedCouponCode = couponRes.code;
       }

@@ -78,7 +78,7 @@ export function getRefundConfirmationEmailHtml(params: RefundConfirmationParams)
         </tr>
         <tr>
           <td style="color: #666666; padding: 6px 0;">REASON FOR CREDIT:</td>
-          <td align="right" style="color: #000000; font-weight: 700;">${reason}</td>
+          <td align="right" style="color: #000000; font-weight: 700;">${escapeHtml(reason)}</td>
         </tr>
         <tr>
           <td style="color: #666666; padding: 6px 0;">SETTLEMENT TIMELINE:</td>
@@ -101,7 +101,7 @@ export function getRefundConfirmationEmailHtml(params: RefundConfirmationParams)
             (item) => `
           <tr>
             <td style="padding: 8px 0; border-bottom: 1px solid #EEEEEE; color: #000000; font-weight: 700;">
-              ${item.title.toUpperCase()}${item.size ? ` [SIZE: ${item.size}]` : ''}
+              ${escapeHtml(item.title.toUpperCase())}${item.size ? ` [SIZE: ${escapeHtml(item.size)}]` : ''}
             </td>
             <td align="right" style="padding: 8px 0; border-bottom: 1px solid #EEEEEE; color: #000000;">
               ₹${item.price.toLocaleString('en-IN')}
@@ -118,7 +118,7 @@ export function getRefundConfirmationEmailHtml(params: RefundConfirmationParams)
 
     <!-- Security & Guarantee Notice -->
     <div style="background-color: #F5F5F5; border-left: 3px solid #16A34A; padding: 12px 14px; margin-bottom: 24px; font-family: 'Courier New', Courier, monospace; font-size: 11px; color: #555555; line-height: 1.6;">
-      <strong>OFFICIAL SYNDICATE CREDIT NOTE:</strong> This email serves as your formal proof of return fund transfer. If you do not see the credit reflected in your statement after 5 business days, please quote Razorpay Refund ID <strong>${refundId}</strong> directly to your bank or our support desk.
+      <strong>OFFICIAL SYNDICATE CREDIT NOTE:</strong> This email serves as your formal proof of return fund transfer. If you do not see the credit reflected in your statement after 5 business days, please quote Razorpay Refund ID <strong>${escapeHtml(refundId)}</strong> directly to your bank or our support desk.
     </div>
 
     <!-- CTA Button -->

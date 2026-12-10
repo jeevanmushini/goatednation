@@ -324,6 +324,15 @@ export async function initDatabaseSchema(): Promise<boolean> {
       );
     `;
 
+      // 14b. Distributed Rate Limits Table
+      await sql`
+      CREATE TABLE IF NOT EXISTS app_rate_limits (
+        key TEXT PRIMARY KEY,
+        count INTEGER NOT NULL DEFAULT 1,
+        reset_at TIMESTAMP WITH TIME ZONE NOT NULL
+      );
+    `;
+
       // 15. Secondary & Functional Indexes
       await sql`CREATE INDEX IF NOT EXISTS idx_abandoned_email ON app_abandoned_checkouts(email);`;
       await sql`CREATE INDEX IF NOT EXISTS idx_abandoned_email_lower ON app_abandoned_checkouts(LOWER(email));`;
@@ -332,12 +341,14 @@ export async function initDatabaseSchema(): Promise<boolean> {
       await sql`CREATE INDEX IF NOT EXISTS idx_orders_awb_code ON app_orders(awb_code);`;
       await sql`CREATE INDEX IF NOT EXISTS idx_orders_shiprocket_order_id ON app_orders(shiprocket_order_id);`;
       await sql`CREATE INDEX IF NOT EXISTS idx_orders_user_email_lower ON app_orders(LOWER(user_email));`;
+      await sql`CREATE INDEX IF NOT EXISTS idx_orders_status_created ON app_orders(status, created_at DESC);`;
       await sql`CREATE INDEX IF NOT EXISTS idx_orders_review_nudge ON app_orders(status, delivered_at, review_email_sent);`;
       await sql`CREATE INDEX IF NOT EXISTS idx_reviews_product_id ON app_reviews(product_id);`;
       await sql`CREATE INDEX IF NOT EXISTS idx_products_is_active ON app_products(is_active);`;
       await sql`CREATE INDEX IF NOT EXISTS idx_users_email_lower ON app_users(LOWER(email));`;
       await sql`CREATE INDEX IF NOT EXISTS idx_pwd_resets_email_lower ON app_password_resets(LOWER(email));`;
       await sql`CREATE INDEX IF NOT EXISTS idx_tickets_email_lower ON app_tickets(LOWER(customer_email));`;
+      await sql`CREATE INDEX IF NOT EXISTS idx_tickets_status_priority_created ON app_tickets(status, priority, created_at DESC);`;
 
       schemaInitialized = true;
       return true;
@@ -420,11 +431,14 @@ export async function getUsersFromNeon<T = unknown>(): Promise<T[]> {
   try {
     if (!schemaInitialized) await initDatabaseSchema();
     const rows = await sql`
-      SELECT id, name, email, role, avatar, provider, salt, password_hash as "passwordHash", created_at as "createdAt"
+      SELECT id, name, email, role, avatar, provider, salt, password_hash as "passwordHash", notification_prefs as "notificationPrefs", created_at as "createdAt"
       FROM app_users
       ORDER BY created_at ASC;
     `;
-    return rows as unknown as T[];
+    return rows.map((r) => ({
+      ...r,
+      notificationPrefs: parseJsonField(r.notificationPrefs, undefined),
+    })) as unknown as T[];
   } catch (error) {
     console.error('[Neon Postgres] Error reading users:', error);
     return [];
@@ -778,6 +792,32 @@ export async function claimOrderCancelling(orderId: string): Promise<string | nu
   }
 }
 
+export async function claimOrderReturnRequested(orderId: string): Promise<boolean> {
+  const sql = getDb();
+  if (!sql) {
+    const local = localOrders.get(orderId);
+    if (!local || (local.status || '').toUpperCase() !== 'DELIVERED') return false;
+    local.status = 'RETURN_REQUESTED';
+    return true;
+  }
+
+  try {
+    if (!schemaInitialized) await initDatabaseSchema();
+    const rows = await sql`
+      UPDATE app_orders
+      SET status = 'RETURN_REQUESTED',
+          updated_at = CURRENT_TIMESTAMP
+      WHERE id = ${orderId}
+        AND UPPER(COALESCE(status, '')) = 'DELIVERED'
+      RETURNING id;
+    `;
+    return Boolean(rows && rows.length > 0);
+  } catch (error) {
+    console.error(`[Neon Postgres] Error claiming RETURN_REQUESTED lock for ${orderId}:`, error);
+    return false;
+  }
+}
+
 /**
  * Atomically marks coupon_counted = TRUE on an order so coupon usage is counted at most once.
  */
@@ -829,6 +869,37 @@ export async function claimOrderCouponRestored(orderId: string): Promise<boolean
     return Boolean(rows && rows.length > 0);
   } catch {
     return false;
+  }
+}
+
+export async function restoreOrderInventoryAndCoupon(order: {
+  id: string;
+  items?: unknown[];
+  couponCode?: string;
+}): Promise<void> {
+  const orderItems = (order.items || []) as Array<{
+    productId?: string;
+    sku?: string;
+    quantity?: number;
+    units?: number;
+  }>;
+  if (orderItems.length > 0) {
+    const canRestoreStock = await claimOrderStockRestored(order.id).catch(() => false);
+    if (canRestoreStock) {
+      await restoreProductStock(
+        orderItems.map((i) => ({
+          productId: i.productId ? String(i.productId) : undefined,
+          sku: i.sku ? String(i.sku) : undefined,
+          quantity: Number(i.quantity || i.units || 1),
+        }))
+      ).catch(() => {});
+    }
+  }
+  if (order.couponCode) {
+    const canRestoreCoupon = await claimOrderCouponRestored(order.id).catch(() => false);
+    if (canRestoreCoupon) {
+      await decrementCouponUsageInNeon(order.couponCode).catch(() => {});
+    }
   }
 }
 
@@ -1434,12 +1505,13 @@ export async function updateUserPassword(
   try {
     if (!schemaInitialized) await initDatabaseSchema();
     const normalizedEmail = email.toLowerCase().trim();
-    await sql`
+    const rows = await sql`
       UPDATE app_users
       SET password_hash = ${newPasswordHash}, salt = ${newSalt}
-      WHERE LOWER(email) = ${normalizedEmail};
+      WHERE LOWER(email) = ${normalizedEmail}
+      RETURNING id;
     `;
-    return true;
+    return Boolean(rows && rows.length > 0);
   } catch (error) {
     console.error('[Neon Postgres] Error updating user password:', error);
     return false;
@@ -2451,12 +2523,13 @@ export async function updateUserRoleInNeon(
   try {
     if (!schemaInitialized) await initDatabaseSchema();
     const normalizedEmail = email.toLowerCase().trim();
-    await sql`
+    const rows = await sql`
       UPDATE app_users
       SET role = ${targetRole}
-      WHERE LOWER(email) = ${normalizedEmail};
+      WHERE LOWER(email) = ${normalizedEmail}
+      RETURNING id;
     `;
-    return true;
+    return Boolean(rows && rows.length > 0);
   } catch (error) {
     console.error('[Neon Postgres] Error updating user role:', error);
     return false;
@@ -3231,4 +3304,71 @@ export async function updateUserNotificationPrefs(
     console.error('[Neon Postgres] Error updating notification prefs:', error);
     return false;
   }
+}
+
+const localRateLimitMap = new Map<string, { count: number; resetAt: number }>();
+
+export function getClientIpFromHeaders(headers: Headers): string {
+  const xff = headers.get('x-forwarded-for');
+  if (xff) return xff.split(',')[0].trim() || 'unknown';
+  return headers.get('x-real-ip')?.trim() || 'unknown';
+}
+
+/**
+ * Postgres-backed sliding/fixed window rate limiter with bounded in-memory fallback.
+ */
+export async function checkRateLimit(
+  key: string,
+  maxAttempts: number,
+  windowSeconds: number
+): Promise<{ allowed: boolean; retryAfterSeconds: number }> {
+  const cleanKey = key.slice(0, 180);
+  const now = Date.now();
+  const sql = getDb();
+
+  if (sql) {
+    try {
+      if (!schemaInitialized) await initDatabaseSchema();
+      const rows = await sql`
+        INSERT INTO app_rate_limits (key, count, reset_at)
+        VALUES (${cleanKey}, 1, NOW() + (${windowSeconds} * INTERVAL '1 second'))
+        ON CONFLICT (key) DO UPDATE SET
+          count = CASE
+            WHEN app_rate_limits.reset_at <= NOW() THEN 1
+            ELSE app_rate_limits.count + 1
+          END,
+          reset_at = CASE
+            WHEN app_rate_limits.reset_at <= NOW() THEN NOW() + (${windowSeconds} * INTERVAL '1 second')
+            ELSE app_rate_limits.reset_at
+          END
+        RETURNING count, GREATEST(1, CEIL(EXTRACT(EPOCH FROM (reset_at - NOW()))))::int as "retryAfterSeconds";
+      `;
+      const row = rows?.[0] as { count: number; retryAfterSeconds: number } | undefined;
+      if (row) {
+        return {
+          allowed: Number(row.count) <= maxAttempts,
+          retryAfterSeconds: Number(row.retryAfterSeconds || windowSeconds),
+        };
+      }
+    } catch (err) {
+      console.warn('[RateLimit] Falling back to in-memory limiter:', err);
+    }
+  }
+
+  if (localRateLimitMap.size > 5000) {
+    for (const [k, v] of localRateLimitMap.entries()) {
+      if (v.resetAt <= now) localRateLimitMap.delete(k);
+    }
+  }
+
+  const existing = localRateLimitMap.get(cleanKey);
+  if (!existing || existing.resetAt <= now) {
+    localRateLimitMap.set(cleanKey, { count: 1, resetAt: now + windowSeconds * 1000 });
+    return { allowed: true, retryAfterSeconds: windowSeconds };
+  }
+  existing.count += 1;
+  return {
+    allowed: existing.count <= maxAttempts,
+    retryAfterSeconds: Math.max(1, Math.ceil((existing.resetAt - now) / 1000)),
+  };
 }

@@ -25,9 +25,12 @@ export async function POST(req: NextRequest) {
     if (Array.isArray(recipients) && recipients.length > 0) {
       targetEmails = recipients;
     } else {
-      // Load all registered customers from database
-      const users = await getUsersFromNeon<UserRecord>();
+      // Load registered customers who have not opted out of drop alerts
+      const users = await getUsersFromNeon<
+        UserRecord & { notificationPrefs?: { newDrops?: boolean; promotions?: boolean } }
+      >();
       targetEmails = users
+        .filter((u) => u.notificationPrefs?.newDrops !== false)
         .map((u) => u.email)
         .filter((email): email is string => Boolean(email && email.includes('@')));
     }
@@ -40,33 +43,34 @@ export async function POST(req: NextRequest) {
       });
     }
 
-    // 3. Dispatch drop announcement email (non-blocking)
-    const emailPromises = targetEmails.map((email) =>
-      sendNewDropEmail({
-        to: email,
-        dropTitle,
-        tagline,
-        description,
-        bannerUrl,
-        dropUrl,
-      })
+    // 3. Dispatch drop announcement emails in awaited batches so serverless runtime completes delivery
+    const results = await Promise.allSettled(
+      targetEmails.map((email) =>
+        sendNewDropEmail({
+          to: email,
+          dropTitle,
+          tagline,
+          description,
+          bannerUrl,
+          dropUrl,
+        })
+      )
     );
-
-    Promise.allSettled(emailPromises).then((results) => {
-      const successful = results.filter((r) => r.status === 'fulfilled').length;
-      console.log(`[Admin Broadcast] Dispatched drop announcement to ${successful}/${targetEmails.length} recipients.`);
-    });
+    const successful = results.filter(
+      (r) => r.status === 'fulfilled' && r.value?.success !== false
+    ).length;
+    console.log(`[Admin Broadcast] Dispatched drop announcement to ${successful}/${targetEmails.length} recipients.`);
 
     return NextResponse.json({
       success: true,
-      count: targetEmails.length,
-      message: `Editorial drop announcement queued for ${targetEmails.length} syndicate collectors.`,
+      count: successful,
+      total: targetEmails.length,
+      message: `Editorial drop announcement dispatched to ${successful} of ${targetEmails.length} opted-in collectors.`,
     });
   } catch (error: unknown) {
     console.error('[Admin Broadcast] Route error:', error);
-    const errMessage = error instanceof Error ? error.message : 'Internal server error';
     return NextResponse.json(
-      { success: false, error: errMessage },
+      { success: false, error: 'Failed to dispatch broadcast announcement.' },
       { status: 500 }
     );
   }

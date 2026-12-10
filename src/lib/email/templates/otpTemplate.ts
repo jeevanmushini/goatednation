@@ -1,4 +1,4 @@
-import { renderEmailLayout } from './baseTemplate';
+import { renderEmailLayout, escapeHtml } from './baseTemplate';
 
 export interface OtpEmailParams {
   name?: string;
@@ -10,9 +10,9 @@ export interface OtpEmailParams {
  * Zenin Tokyo Streetwear Cryptographic OTP Access Code Template
  */
 export function getOtpEmailHtml({ name, otp, ttlMinutes = 10 }: OtpEmailParams): string {
-  const customerName = name ? name.toUpperCase() : 'MEMBER';
+  const customerName = escapeHtml(name ? name.toUpperCase() : 'MEMBER');
   // Formatted with spaces between digits for crisp visual readability
-  const formattedOtp = otp.split('').join('  ');
+  const formattedOtp = escapeHtml(otp.split('').join('  '));
 
   const content = `
     <!-- Top Header -->

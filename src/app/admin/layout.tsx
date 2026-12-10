@@ -275,7 +275,7 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
   return (
     <div className="flex min-h-screen bg-[#FBFBFB] text-black font-sans antialiased selection:bg-[#DC2626] selection:text-white">
       {/* Desktop Sidebar Navigation */}
-      <aside className="w-64 bg-white border-r border-[#EAEAEA] flex flex-col justify-between shrink-0 hidden md:flex">
+      <aside className="w-64 bg-white border-r border-[#EAEAEA] flex flex-col justify-between shrink-0 hidden md:flex overflow-y-auto max-h-screen sticky top-0">
         {renderSidebarContent()}
       </aside>
 
@@ -286,7 +286,7 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
             className="fixed inset-0 bg-black/60 backdrop-blur-xs transition-opacity"
             onClick={() => setMobileSidebarOpen(false)}
           />
-          <div className="relative z-10 w-72 max-w-[80vw] bg-white h-full shadow-2xl flex flex-col">
+          <div className="relative z-10 w-72 max-w-[80vw] bg-white h-full shadow-2xl flex flex-col overflow-y-auto">
             {renderSidebarContent()}
           </div>
         </div>

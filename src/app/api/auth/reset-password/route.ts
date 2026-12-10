@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { findUserByEmail, resetUserPassword } from '../../../../lib/auth/userDb';
-import { verifyAndConsumeOtp } from '../../../../lib/db/neon';
+import { verifyAndConsumeOtp, checkRateLimit, getClientIpFromHeaders } from '../../../../lib/db/neon';
 import { sendPasswordChangedEmail } from '../../../../lib/email/mailer';
 
 export async function POST(req: NextRequest) {
@@ -17,6 +17,17 @@ export async function POST(req: NextRequest) {
 
     const normalizedEmail = email.toLowerCase().trim();
     const cleanOtp = String(otp).trim();
+
+    const ip = getClientIpFromHeaders(req.headers);
+    const ipLimit = await checkRateLimit(`auth:reset:ip:${ip}`, 15, 600);
+    const emailLimit = await checkRateLimit(`auth:reset:email:${normalizedEmail}`, 8, 600);
+    if (!ipLimit.allowed || !emailLimit.allowed) {
+      const retryAfter = Math.max(ipLimit.retryAfterSeconds, emailLimit.retryAfterSeconds);
+      return NextResponse.json(
+        { success: false, error: 'Too many reset attempts. Please try again later.' },
+        { status: 429, headers: { 'Retry-After': String(retryAfter) } }
+      );
+    }
 
     if (!/^\d{6}$/.test(cleanOtp)) {
       return NextResponse.json(
@@ -38,8 +49,8 @@ export async function POST(req: NextRequest) {
     const user = await findUserByEmail(normalizedEmail);
     if (!user) {
       return NextResponse.json(
-        { success: false, error: 'No account associated with this email.' },
-        { status: 404 }
+        { success: false, error: 'Invalid or expired verification code.' },
+        { status: 400 }
       );
     }
 
@@ -74,9 +85,8 @@ export async function POST(req: NextRequest) {
     });
   } catch (error: unknown) {
     console.error('[Reset Password] Route error:', error);
-    const errMessage = error instanceof Error ? error.message : 'Internal server error';
     return NextResponse.json(
-      { success: false, error: errMessage },
+      { success: false, error: 'Unable to reset password right now.' },
       { status: 500 }
     );
   }

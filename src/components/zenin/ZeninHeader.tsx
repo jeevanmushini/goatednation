@@ -34,7 +34,23 @@ export const ZeninHeader: React.FC = () => {
   const openDrawer = useCartStore((state) => state.openDrawer);
 
   const cmsCategories = useCmsStore((state) => state.categories);
+  const cmsNavigation = useCmsStore((state) => state.navigation);
   const settings = useCmsStore((state) => state.settings);
+
+  const navLinks = useMemo(() => {
+    if (cmsNavigation && cmsNavigation.length > 0) {
+      return [...cmsNavigation]
+        .filter((item) => item.enabled !== false)
+        .sort((a, b) => (a.order ?? 0) - (b.order ?? 0));
+    }
+    return [
+      { id: 'home', label: 'Home', href: '/', order: 1, enabled: true },
+      { id: 'all', label: 'All Products', href: '/collections', order: 2, enabled: true },
+      { id: 'new', label: 'New Arrivals', href: '/#new-arrivals', order: 3, enabled: true },
+      { id: 'cats', label: 'Categories', href: '/collections', order: 4, enabled: true, hasDropdown: true },
+      { id: 'contact', label: 'Contact', href: '/about', order: 5, enabled: true },
+    ];
+  }, [cmsNavigation]);
 
   const categoriesList: { name: string; slug: string }[] = useMemo(() => {
     if (cmsCategories && cmsCategories.length > 0) {
@@ -125,80 +141,66 @@ export const ZeninHeader: React.FC = () => {
 
             {/* Desktop Navigation Links */}
             <nav className="hidden md:flex items-center space-x-6 text-[13px] font-sans tracking-wide">
-              <Link
-                href="/"
-                className={`py-1 transition-all ${
-                  pathname === '/'
-                    ? 'text-black font-bold border-b-2 border-black'
-                    : 'text-[#555555] hover:text-black'
-                }`}
-              >
-                Home
-              </Link>
+              {navLinks.map((item) => {
+                if ((item as { hasDropdown?: boolean }).hasDropdown || item.label.toLowerCase() === 'categories') {
+                  return (
+                    <div
+                      key={item.id}
+                      className="relative py-1"
+                      onMouseEnter={() => setIsCategoriesOpen(true)}
+                      onMouseLeave={() => setIsCategoriesOpen(false)}
+                    >
+                      <button
+                        type="button"
+                        onClick={() => setIsCategoriesOpen((prev) => !prev)}
+                        aria-expanded={isCategoriesOpen}
+                        className="flex items-center space-x-1 text-[#555555] hover:text-black transition-colors cursor-pointer"
+                      >
+                        <span>{item.label}</span>
+                        <ChevronDown className="w-3.5 h-3.5" />
+                      </button>
 
-              <Link
-                href="/collections"
-                className={`py-1 transition-all ${
-                  pathname === '/collections' || pathname === '/collections/all-products'
-                    ? 'text-black font-bold border-b-2 border-black'
-                    : 'text-[#555555] hover:text-black'
-                }`}
-              >
-                All Products
-              </Link>
-
-              <Link
-                href="/#new-arrivals"
-                className="py-1 text-[#555555] hover:text-black transition-colors"
-              >
-                New Arrivals
-              </Link>
-
-              {/* Categories with Dropdown */}
-              <div
-                className="relative py-1"
-                onMouseEnter={() => setIsCategoriesOpen(true)}
-                onMouseLeave={() => setIsCategoriesOpen(false)}
-              >
-                <button
-                  type="button"
-                  onClick={() => setIsCategoriesOpen((prev) => !prev)}
-                  aria-expanded={isCategoriesOpen}
-                  className="flex items-center space-x-1 text-[#555555] hover:text-black transition-colors cursor-pointer"
-                >
-                  <span>Categories</span>
-                  <ChevronDown className="w-3.5 h-3.5" />
-                </button>
-
-                {/* Dropdown Menu */}
-                {isCategoriesOpen && (
-                  <div className="absolute top-full left-0 w-64 bg-white border border-[#E5E5E5] shadow-xl rounded-b-xl py-3 z-50 animate-in fade-in slide-in-from-top-2 duration-150">
-                    <div className="grid grid-cols-1 gap-0.5">
-                      {categoriesList.map((cat) => (
-                        <Link
-                          key={cat.slug}
-                          href={`/collections/${cat.slug}`}
-                          className="px-4 py-2 text-xs font-mono tracking-wider text-[#444444] hover:bg-[#F5F5F5] hover:text-black transition-colors flex items-center justify-between"
-                        >
-                          <span>{cat.name}</span>
-                          <span className="text-[10px] text-[#AAAAAA]">&rarr;</span>
-                        </Link>
-                      ))}
+                      {isCategoriesOpen && (
+                        <div className="absolute top-full left-0 w-64 bg-white border border-[#E5E5E5] shadow-xl rounded-b-xl py-3 z-50 animate-in fade-in slide-in-from-top-2 duration-150">
+                          <div className="grid grid-cols-1 gap-0.5">
+                            {categoriesList.map((cat) => (
+                              <Link
+                                key={cat.slug}
+                                href={`/collections/${cat.slug}`}
+                                className="px-4 py-2 text-xs font-mono tracking-wider text-[#444444] hover:bg-[#F5F5F5] hover:text-black transition-colors flex items-center justify-between"
+                              >
+                                <span>{cat.name}</span>
+                                <span className="text-[10px] text-[#AAAAAA]">&rarr;</span>
+                              </Link>
+                            ))}
+                          </div>
+                        </div>
+                      )}
                     </div>
-                  </div>
-                )}
-              </div>
+                  );
+                }
 
-              <Link
-                href="/about"
-                className={`py-1 transition-all ${
-                  pathname === '/about'
-                    ? 'text-black font-bold border-b-2 border-black'
-                    : 'text-[#555555] hover:text-black'
-                }`}
-              >
-                Contact
-              </Link>
+                const isActive =
+                  item.href === '/'
+                    ? pathname === '/'
+                    : item.href === '/collections'
+                    ? pathname === '/collections' || pathname === '/collections/all-products'
+                    : !item.href.includes('#') && pathname === item.href;
+
+                return (
+                  <Link
+                    key={item.id}
+                    href={item.href}
+                    className={`py-1 transition-all ${
+                      isActive
+                        ? 'text-black font-bold border-b-2 border-black'
+                        : 'text-[#555555] hover:text-black'
+                    }`}
+                  >
+                    {item.label}
+                  </Link>
+                );
+              })}
             </nav>
           </div>
 
@@ -322,7 +324,8 @@ export const ZeninHeader: React.FC = () => {
             ) : (
               <Link
                 href="/login"
-                className="p-1 hover:opacity-60 transition-opacity hidden sm:block"
+                className="p-1 hover:opacity-60 transition-opacity"
+                aria-label="Sign In or Register"
                 title="Sign In / Register"
               >
                 <User className="w-4 h-4 stroke-[2]" />
@@ -354,51 +357,46 @@ export const ZeninHeader: React.FC = () => {
               transition={{ duration: 0.24, ease: 'easeInOut' }}
               className="md:hidden bg-white border-b border-[#E5E5E5] px-5 py-4 space-y-3 font-mono text-xs overflow-hidden"
             >
-              <Link
-                href="/"
-                onClick={() => setIsMobileMenuOpen(false)}
-                className="block py-2 text-black font-bold uppercase"
-              >
-                Home
-              </Link>
-              <Link
-                href="/collections"
-                onClick={() => setIsMobileMenuOpen(false)}
-                className="block py-2 text-[#444444] uppercase"
-              >
-                All Products
-              </Link>
-              <Link
-                href="/#new-arrivals"
-                onClick={() => setIsMobileMenuOpen(false)}
-                className="block py-2 text-[#DC2626] font-bold uppercase"
-              >
-                New Arrivals (新品上市)
-              </Link>
-              <div className="py-2">
-                <span className="text-[10px] text-[#888888] uppercase tracking-wider block mb-2">
-                  Categories
-                </span>
-                <div className="grid grid-cols-2 gap-2 pl-2">
-                  {categoriesList.map((cat) => (
-                    <Link
-                      key={cat.slug}
-                      href={`/collections/${cat.slug}`}
-                      onClick={() => setIsMobileMenuOpen(false)}
-                      className="py-1 text-[#555555] hover:text-black text-[11px]"
-                    >
-                      {cat.name}
-                    </Link>
-                  ))}
-                </div>
-              </div>
-              <Link
-                href="/about"
-                onClick={() => setIsMobileMenuOpen(false)}
-                className="block py-2 text-[#444444] uppercase"
-              >
-                Contact
-              </Link>
+              {navLinks.map((item) => {
+                if ((item as { hasDropdown?: boolean }).hasDropdown || item.label.toLowerCase() === 'categories') {
+                  return (
+                    <div key={item.id} className="py-2">
+                      <span className="text-[10px] text-[#888888] uppercase tracking-wider block mb-2">
+                        {item.label}
+                      </span>
+                      <div className="grid grid-cols-2 gap-2 pl-2">
+                        {categoriesList.map((cat) => (
+                          <Link
+                            key={cat.slug}
+                            href={`/collections/${cat.slug}`}
+                            onClick={() => setIsMobileMenuOpen(false)}
+                            className="py-1 text-[#555555] hover:text-black text-[11px]"
+                          >
+                            {cat.name}
+                          </Link>
+                        ))}
+                      </div>
+                    </div>
+                  );
+                }
+                const isHighlight = item.href.includes('new-arrivals');
+                return (
+                  <Link
+                    key={item.id}
+                    href={item.href}
+                    onClick={() => setIsMobileMenuOpen(false)}
+                    className={`block py-2 uppercase ${
+                      isHighlight
+                        ? 'text-[#DC2626] font-bold'
+                        : item.href === pathname
+                        ? 'text-black font-bold'
+                        : 'text-[#444444]'
+                    }`}
+                  >
+                    {item.label}
+                  </Link>
+                );
+              })}
 
               {/* Mobile Auth / Role Links */}
               <div className="pt-3 border-t border-[#EAEAEA] space-y-2">

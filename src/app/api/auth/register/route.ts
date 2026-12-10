@@ -2,9 +2,19 @@ import { NextRequest, NextResponse } from 'next/server';
 import { createUser, findUserByEmail } from '../../../../lib/auth/userDb';
 import { signJwt } from '../../../../lib/auth/jwt';
 import { sendWelcomeEmail } from '../../../../lib/email/mailer';
+import { checkRateLimit, getClientIpFromHeaders } from '../../../../lib/db/neon';
 
 export async function POST(req: NextRequest) {
   try {
+    const ip = getClientIpFromHeaders(req.headers);
+    const ipLimit = await checkRateLimit(`auth:register:ip:${ip}`, 10, 600);
+    if (!ipLimit.allowed) {
+      return NextResponse.json(
+        { success: false, error: 'Too many registration attempts. Please try again later.' },
+        { status: 429, headers: { 'Retry-After': String(ipLimit.retryAfterSeconds) } }
+      );
+    }
+
     const body = await req.json();
     const { name, email, password, agreedToTerms } = body;
 
@@ -95,9 +105,8 @@ export async function POST(req: NextRequest) {
     return response;
   } catch (error: unknown) {
     console.error('[Auth Register] Error:', error);
-    const errMessage = error instanceof Error ? error.message : 'Internal server error';
     return NextResponse.json(
-      { success: false, error: errMessage },
+      { success: false, error: 'Unable to complete registration right now.' },
       { status: 500 }
     );
   }

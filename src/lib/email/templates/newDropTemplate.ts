@@ -1,4 +1,4 @@
-import { renderEmailLayout } from './baseTemplate';
+import { renderEmailLayout, escapeHtml } from './baseTemplate';
 
 export interface NewDropEmailParams {
   dropTitle: string;
@@ -21,7 +21,12 @@ export function getNewDropEmailHtml(params: NewDropEmailParams): string {
   } = params;
 
   const appUrl = process.env.NEXT_PUBLIC_APP_URL || process.env.SITE_URL || 'https://goatednation.com';
-  const collectionLink = dropUrl || `${appUrl}/collections`;
+  const rawDropLink = dropUrl || `${appUrl}/collections`;
+  const collectionLink = escapeHtml(/^https?:\/\//i.test(rawDropLink) ? rawDropLink : `${appUrl}/collections`);
+  const safeBannerUrl = escapeHtml(/^https?:\/\//i.test(bannerUrl) ? bannerUrl : '');
+  const safeTagline = escapeHtml(tagline);
+  const safeDropTitle = escapeHtml(dropTitle);
+  const safeDescription = escapeHtml(description);
 
   const content = `
     <!-- Top Header -->
@@ -29,14 +34,14 @@ export function getNewDropEmailHtml(params: NewDropEmailParams): string {
       <tr>
         <td style="padding-bottom: 8px;">
           <span style="display: inline-block; font-family: 'Courier New', Courier, monospace; font-size: 10px; font-weight: 700; letter-spacing: 0.22em; text-transform: uppercase; color: #DC2626; background-color: #FEF2F2; padding: 4px 10px; border-radius: 2px;">
-            ${tagline}
+            ${safeTagline}
           </span>
         </td>
       </tr>
       <tr>
         <td style="padding-bottom: 16px;">
           <h1 style="margin: 0; font-family: 'Courier New', Courier, monospace; font-size: 24px; font-weight: 800; letter-spacing: 0.08em; text-transform: uppercase; color: #000000; line-height: 1.2;">
-            ${dropTitle}
+            ${safeDropTitle}
           </h1>
         </td>
       </tr>
@@ -47,7 +52,7 @@ export function getNewDropEmailHtml(params: NewDropEmailParams): string {
       <tr>
         <td>
           <a href="${collectionLink}">
-            <img src="${bannerUrl}" alt="${dropTitle}" width="536" style="width: 100%; max-width: 536px; height: auto; display: block; border-radius: 4px; border: 1px solid #222222;" />
+            <img src="${safeBannerUrl}" alt="${safeDropTitle}" width="536" style="width: 100%; max-width: 536px; height: auto; display: block; border-radius: 4px; border: 1px solid #222222;" />
           </a>
         </td>
       </tr>
@@ -55,7 +60,7 @@ export function getNewDropEmailHtml(params: NewDropEmailParams): string {
 
     <!-- Manifesto / Description -->
     <div style="font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; font-size: 13px; line-height: 1.7; color: #333333; margin-bottom: 28px; border-left: 3px solid #000000; padding-left: 16px;">
-      ${description}
+      ${safeDescription}
     </div>
 
     <!-- CTA Button -->

@@ -89,7 +89,7 @@ export async function POST(req: NextRequest) {
     }
 
     // Record raw event in shipping ledger without logging sensitive PII to console
-    const record = recordShipmentEvent({
+    const record = await recordShipmentEvent({
       orderId: existingOrder?.id || orderId || srOrderId,
       awbCode,
       shipmentId,

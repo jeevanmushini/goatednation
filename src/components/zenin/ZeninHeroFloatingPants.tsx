@@ -311,17 +311,7 @@ export const ZeninHeroFloatingPants: React.FC<ZeninHeroFloatingPantsProps> = ({
     }
   };
 
-  // Keyboard navigation (ignored when user is typing in an input/textarea/select)
-  useEffect(() => {
-    const handleKeyDown = (e: KeyboardEvent) => {
-      const tag = (e.target as HTMLElement | null)?.tagName;
-      if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;
-      if (e.key === 'ArrowRight') slideNext();
-      if (e.key === 'ArrowLeft') slidePrev();
-    };
-    window.addEventListener('keydown', handleKeyDown);
-    return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [slideNext, slidePrev]);
+  // Scoped keyboard navigation on carousel section
 
   // Global mouse up safety listener
   useEffect(() => {
@@ -351,13 +341,24 @@ export const ZeninHeroFloatingPants: React.FC<ZeninHeroFloatingPantsProps> = ({
 
   return (
     <section
+      tabIndex={0}
+      aria-label="Featured silhouettes carousel"
+      onKeyDown={(e) => {
+        if (e.key === 'ArrowRight') {
+          e.preventDefault();
+          slideNext();
+        } else if (e.key === 'ArrowLeft') {
+          e.preventDefault();
+          slidePrev();
+        }
+      }}
       onPointerDown={handlePointerDown}
       onPointerMove={handlePointerMove}
       onPointerUp={handlePointerUp}
       onPointerCancel={handlePointerCancel}
       onWheel={handleWheel}
       style={{ touchAction: 'pan-y' }}
-      className={`relative w-full bg-[#FFFFFF] overflow-hidden select-none border-b border-[#EAEAEA] min-h-[560px] sm:min-h-[680px] md:min-h-[740px] lg:min-h-[820px] xl:min-h-[860px] flex flex-col justify-between py-6 transition-colors ${
+      className={`relative w-full bg-[#FFFFFF] overflow-hidden select-none border-b border-[#EAEAEA] min-h-[560px] sm:min-h-[680px] md:min-h-[740px] lg:min-h-[820px] xl:min-h-[860px] flex flex-col justify-between py-6 transition-colors focus:outline-none ${
         isDragging ? 'cursor-grabbing' : 'cursor-grab'
       }`}
     >
@@ -469,10 +470,14 @@ export const ZeninHeroFloatingPants: React.FC<ZeninHeroFloatingPantsProps> = ({
                   {/* Subtle float drifting animation (GPU transform, no conflict with hover) */}
                   <motion.div
                     className="relative w-[260px] sm:w-[320px] md:w-[370px] lg:w-[420px] xl:w-[460px] h-[380px] sm:h-[460px] md:h-[520px] lg:h-[580px] xl:h-[620px]"
-                    animate={{
-                      y: [0, -8, 0],
-                      rotate: [0, 0.4, 0],
-                    }}
+                    animate={
+                      isOuter
+                        ? undefined
+                        : {
+                            y: [0, -8, 0],
+                            rotate: [0, 0.4, 0],
+                          }
+                    }
                     transition={{
                       duration: isCenter ? 4.2 : 5.0 + (Math.abs(rel) % 3) * 0.4,
                       repeat: Infinity,
@@ -509,10 +514,14 @@ export const ZeninHeroFloatingPants: React.FC<ZeninHeroFloatingPantsProps> = ({
                         'radial-gradient(ellipse at center, rgba(0,0,0,0.24) 0%, rgba(0,0,0,0.08) 50%, rgba(0,0,0,0) 80%)',
                       filter: 'blur(3.5px)',
                     }}
-                    animate={{
-                      scaleX: [1, 0.88, 1],
-                      opacity: [0.75, 0.5, 0.75],
-                    }}
+                    animate={
+                      isOuter
+                        ? undefined
+                        : {
+                            scaleX: [1, 0.88, 1],
+                            opacity: [0.75, 0.5, 0.75],
+                          }
+                    }
                     transition={{
                       duration: isCenter ? 4.2 : 5.0 + (Math.abs(rel) % 3) * 0.4,
                       repeat: Infinity,

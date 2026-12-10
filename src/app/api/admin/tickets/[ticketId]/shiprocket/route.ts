@@ -6,6 +6,7 @@ import {
   updateTicketInNeon,
   addTicketMessageInNeon,
   updateOrderStatusInNeon,
+  restoreOrderInventoryAndCoupon,
 } from '@/lib/db/neon';
 import {
   createShiprocketReturnOrder,
@@ -176,6 +177,9 @@ export async function POST(
           }
         }
         await updateOrderStatusInNeon(orderId, 'CANCELLED').catch(() => {});
+        if (orderRecord) {
+          await restoreOrderInventoryAndCoupon(orderRecord).catch(() => {});
+        }
       }
 
       await updateTicketInNeon(ticket.id, {

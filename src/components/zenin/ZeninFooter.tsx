@@ -10,21 +10,28 @@ export const ZeninFooter: React.FC = () => {
   const [email, setEmail] = useState('');
   const [subscribed, setSubscribed] = useState(false);
 
+  const [subError, setSubError] = useState('');
+
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!email.trim()) return;
+    setSubError('');
     try {
       const res = await fetch('/api/newsletter', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ email: email.trim() }),
       });
-      if (!res.ok) return;
+      if (!res.ok) {
+        const data = await res.json().catch(() => ({}));
+        setSubError(data.error || 'Could not subscribe right now.');
+        return;
+      }
       setSubscribed(true);
       setEmail('');
       setTimeout(() => setSubscribed(false), 4000);
     } catch {
-      // ignore network error without false success
+      setSubError('Network error. Please try again.');
     }
   };
 
@@ -51,24 +58,32 @@ export const ZeninFooter: React.FC = () => {
                 <span>SUBSCRIBED • 10% VOUCHER DISPATCHED</span>
               </div>
             ) : (
-              <form onSubmit={handleSubmit} className="flex items-center justify-center w-full">
-                <input
-                  type="email"
-                  required
-                  value={email}
-                  onChange={(e) => setEmail(e.target.value)}
-                  placeholder="Enter email for private drops..."
-                  className="bg-[#121212] border border-[#222222] focus:border-[#DC2626] focus:bg-black rounded-l px-2.5 py-1 text-[11px] text-white placeholder-[#555555] font-mono outline-none transition-colors w-full sm:w-56 h-7"
-                />
-                <button
-                  type="submit"
-                  className="bg-white hover:bg-[#E5E5E5] text-black px-2.5 h-7 rounded-r text-[10px] font-mono uppercase font-bold flex items-center space-x-1 transition-colors shrink-0"
-                  title="Subscribe"
-                >
-                  <span>JOIN</span>
-                  <ArrowRight className="w-3 h-3" />
-                </button>
-              </form>
+              <>
+                <form onSubmit={handleSubmit} className="flex items-center justify-center w-full">
+                  <input
+                    type="email"
+                    required
+                    value={email}
+                    onChange={(e) => setEmail(e.target.value)}
+                    aria-label="Email address for private drops newsletter"
+                    placeholder="Enter email for private drops..."
+                    className="bg-[#121212] border border-[#222222] focus:border-[#DC2626] focus:bg-black rounded-l px-2.5 py-1 text-[11px] text-white placeholder-[#555555] font-mono outline-none transition-colors w-full sm:w-56 h-7"
+                  />
+                  <button
+                    type="submit"
+                    className="bg-white hover:bg-[#E5E5E5] text-black px-2.5 h-7 rounded-r text-[10px] font-mono uppercase font-bold flex items-center space-x-1 transition-colors shrink-0"
+                    title="Subscribe"
+                  >
+                    <span>JOIN</span>
+                    <ArrowRight className="w-3 h-3" />
+                  </button>
+                </form>
+                {subError && (
+                  <p className="text-[10px] font-mono text-[#DC2626] mt-1 text-center sm:text-left">
+                    {subError}
+                  </p>
+                )}
+              </>
             )}
           </div>
 

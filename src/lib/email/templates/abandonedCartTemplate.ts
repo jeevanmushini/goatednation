@@ -1,4 +1,4 @@
-import { renderEmailLayout } from './baseTemplate';
+import { renderEmailLayout, escapeHtml } from './baseTemplate';
 
 export interface AbandonedCartItem {
   id?: string;
@@ -29,6 +29,11 @@ export function getAbandonedCartEmailHtml(params: AbandonedCartParams): string {
     restoreCartUrl,
   } = params;
 
+  const safeRestoreUrl = escapeHtml(
+    /^https?:\/\//i.test(restoreCartUrl) ? restoreCartUrl : 'https://goatednation.com/cart'
+  );
+  const safeCustomerName = escapeHtml(customerName.toUpperCase());
+
   const content = `
     <!-- Top Urgent Kanji Badge -->
     <div style="text-align: center; margin-bottom: 24px;">
@@ -39,7 +44,7 @@ export function getAbandonedCartEmailHtml(params: AbandonedCartParams): string {
         DON&apos;T SLEEP ON THIS DROP.
       </h1>
       <p style="font-family: 'Courier New', Courier, monospace; font-size: 12px; color: #666666; margin: 0;">
-        ${customerName.toUpperCase()}, syndicate pieces are produced in limited batches. Your bag is held for a short window.
+        ${safeCustomerName}, syndicate pieces are produced in limited batches. Your bag is held for a short window.
       </p>
     </div>
 
@@ -60,14 +65,14 @@ export function getAbandonedCartEmailHtml(params: AbandonedCartParams): string {
             return `
           <tr>
             <td width="60" valign="top" style="padding: 10px 0; border-bottom: 1px solid #F0F0F0;">
-              <img src="${thumbnail}" alt="${item.title}" width="56" height="56" style="width: 56px; height: 56px; object-fit: cover; border-radius: 4px; border: 1px solid #E5E5E5; display: block;" />
+              <img src="${escapeHtml(thumbnail)}" alt="${escapeHtml(item.title)}" width="56" height="56" style="width: 56px; height: 56px; object-fit: cover; border-radius: 4px; border: 1px solid #E5E5E5; display: block;" />
             </td>
             <td valign="top" style="padding: 10px 12px; border-bottom: 1px solid #F0F0F0;">
               <div style="font-size: 12px; font-weight: 700; color: #000000; text-transform: uppercase;">
-                ${item.title}
+                ${escapeHtml(item.title)}
               </div>
               <div style="font-size: 10px; color: #777777; margin-top: 2px;">
-                ${item.size ? `SIZE: ${item.size} ` : ''}${item.color ? `&bull; COLOR: ${item.color} ` : ''}&bull; QTY: ${qty}
+                ${item.size ? `SIZE: ${escapeHtml(item.size)} ` : ''}${item.color ? `&bull; COLOR: ${escapeHtml(item.color)} ` : ''}&bull; QTY: ${qty}
               </div>
             </td>
             <td align="right" valign="top" style="padding: 10px 0; border-bottom: 1px solid #F0F0F0; font-size: 12px; font-weight: 700; color: #000000;">
@@ -104,7 +109,7 @@ export function getAbandonedCartEmailHtml(params: AbandonedCartParams): string {
 
     <!-- 1-Click Restore CTA Button -->
     <div style="text-align: center; margin: 30px 0 10px 0;">
-      <a href="${restoreCartUrl}" style="display: inline-block; background-color: #DC2626; color: #FFFFFF; font-family: 'Courier New', Courier, monospace; font-size: 13px; font-weight: 800; text-transform: uppercase; letter-spacing: 0.15em; padding: 16px 36px; border-radius: 4px; text-decoration: none; box-shadow: 0 4px 12px rgba(220, 38, 38, 0.3);">
+      <a href="${safeRestoreUrl}" style="display: inline-block; background-color: #DC2626; color: #FFFFFF; font-family: 'Courier New', Courier, monospace; font-size: 13px; font-weight: 800; text-transform: uppercase; letter-spacing: 0.15em; padding: 16px 36px; border-radius: 4px; text-decoration: none; box-shadow: 0 4px 12px rgba(220, 38, 38, 0.3);">
         RESTORE BAG & COMPLETE CHECKOUT &rarr;
       </a>
     </div>

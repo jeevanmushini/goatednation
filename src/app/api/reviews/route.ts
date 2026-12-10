@@ -1,5 +1,12 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { getReviewsFromNeon, addReviewToNeon, getUserOrdersFromNeon, ReviewRecord } from '../../../lib/db/neon';
+import {
+  getReviewsFromNeon,
+  addReviewToNeon,
+  getUserOrdersFromNeon,
+  checkRateLimit,
+  getClientIpFromHeaders,
+  ReviewRecord,
+} from '../../../lib/db/neon';
 import { verifyJwt } from '../../../lib/auth/jwt';
 import { extractBearerOrCookieToken } from '../../../lib/auth/adminAuth';
 
@@ -27,12 +34,28 @@ export async function GET(req: NextRequest) {
 
 export async function POST(req: NextRequest) {
   try {
+    const ip = getClientIpFromHeaders(req.headers);
+    const ipLimit = await checkRateLimit(`reviews:post:ip:${ip}`, 10, 600);
+    if (!ipLimit.allowed) {
+      return NextResponse.json(
+        { success: false, error: 'Too many reviews submitted. Please try again later.' },
+        { status: 429, headers: { 'Retry-After': String(ipLimit.retryAfterSeconds) } }
+      );
+    }
+
     const body = await req.json();
-    const { productId, authorName, authorEmail, rating, title, comment, fitFeedback } = body;
+    const { productId, authorName, rating, title, comment, fitFeedback } = body;
 
     if (!productId || !authorName || !rating || !title || !comment) {
       return NextResponse.json(
         { success: false, error: 'Missing required review fields' },
+        { status: 400 }
+      );
+    }
+
+    if (String(title).length > 160 || String(comment).length > 2000 || String(authorName).length > 80) {
+      return NextResponse.json(
+        { success: false, error: 'Review fields exceed maximum allowed length.' },
         { status: 400 }
       );
     }
@@ -57,11 +80,11 @@ export async function POST(req: NextRequest) {
     const newReview: ReviewRecord = {
       id: `rev_${Date.now()}_${Math.random().toString(36).substring(2, 6)}`,
       productId,
-      authorName: authorName.trim(),
-      authorEmail: session?.email || authorEmail?.trim() || undefined,
+      authorName: String(authorName).trim(),
+      authorEmail: session?.email || undefined,
       rating: Math.min(5, Math.max(1, Number(rating) || 5)),
-      title: title.trim(),
-      comment: comment.trim(),
+      title: String(title).trim(),
+      comment: String(comment).trim(),
       fitFeedback: fitFeedback || 'TRUE_TO_SIZE',
       verifiedPurchase,
       createdAt: new Date().toISOString(),
@@ -75,7 +98,9 @@ export async function POST(req: NextRequest) {
       );
     }
 
-    return NextResponse.json({ success: true, review: newReview });
+    const { authorEmail: _omittedEmail, ...publicReview } = newReview;
+    void _omittedEmail;
+    return NextResponse.json({ success: true, review: publicReview });
   } catch (error: unknown) {
     console.error('[Reviews API POST] Error:', error);
     return NextResponse.json({ success: false, error: 'Failed to submit review' }, { status: 500 });

@@ -26,6 +26,7 @@ import { CheckoutModal } from '../../components/layout/CheckoutModal';
 function CartContent() {
   const searchParams = useSearchParams();
   const restoreId = searchParams.get('restore');
+  const restoreToken = searchParams.get('token');
   const [restoredNotice, setRestoredNotice] = useState(false);
 
   const {
@@ -55,7 +56,11 @@ function CartContent() {
     if (!restoreId || restoredRef.current === restoreId) return;
     restoredRef.current = restoreId;
 
-    fetch(`/api/cart/abandoned?id=${restoreId}`)
+    const query = restoreToken
+      ? `/api/cart/abandoned?id=${encodeURIComponent(restoreId)}&token=${encodeURIComponent(restoreToken)}`
+      : `/api/cart/abandoned?id=${encodeURIComponent(restoreId)}`;
+
+    fetch(query)
       .then((res) => res.json())
       .then((data) => {
         if (data.success && data.cart && Array.isArray(data.cart.items)) {
@@ -67,7 +72,7 @@ function CartContent() {
               anime: 'Tokyo Syndicate',
               price: item.price,
               originalPrice: item.price,
-              image: item.image || 'https://images.unsplash.com/photo-1578632767115-351597cf2477?w=150&auto=format&fit=crop&q=80',
+              image: item.image || '/images/placeholder-product.svg',
               quantity: item.quantity || 1,
               size: (item.size as 'S' | 'M' | 'L' | 'XL' | 'XXL') || 'L',
               color: item.color || 'Onyx Black',
@@ -90,19 +95,19 @@ function CartContent() {
   const amountRemaining = Math.max(0, freeShippingThreshold - subtotal);
 
   return (
-    <div className="flex flex-col min-h-screen bg-[#FFFFFF] text-black antialiased selection:bg-[#FF4D00] selection:text-white">
+    <div className="flex flex-col min-h-screen bg-[#FFFFFF] text-black antialiased selection:bg-[#DC2626] selection:text-white">
       <ZeninAnnouncementBar />
       <ZeninHeader />
 
       <main className="flex-1 max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-10 w-full">
         {/* Restored notice banner */}
         {restoredNotice && (
-          <div className="mb-6 p-4 rounded-xl bg-orange-50 border border-orange-200 flex items-center justify-between text-xs font-mono text-orange-800">
+          <div className="mb-6 p-4 rounded-xl bg-red-50 border border-red-200 flex items-center justify-between text-xs font-mono text-red-800">
             <div className="flex items-center space-x-2">
-              <CheckCircle2 className="w-4 h-4 text-[#FF4D00] shrink-0" />
+              <CheckCircle2 className="w-4 h-4 text-[#DC2626] shrink-0" />
               <span><strong>BAG RESTORED:</strong> Your reserved capsule pieces have been restored to your bag.</span>
             </div>
-            <button onClick={() => setRestoredNotice(false)} className="text-xs uppercase font-bold text-[#FF4D00]">
+            <button onClick={() => setRestoredNotice(false)} className="text-xs uppercase font-bold text-[#DC2626]">
               Dismiss
             </button>
           </div>
@@ -191,7 +196,7 @@ function CartContent() {
                     <div className="flex-1 min-w-0">
                       <div className="flex justify-between items-start">
                         <div>
-                          <span className="text-[10px] font-mono uppercase text-[#FF4D00] font-bold">
+                          <span className="text-[10px] font-mono uppercase text-[#DC2626] font-bold">
                             {item.anime}
                           </span>
                           <h4 className="text-xs sm:text-sm font-mono font-bold text-black uppercase truncate mt-0.5">
@@ -310,7 +315,7 @@ function CartContent() {
                   </div>
                   <div className="flex justify-between text-base font-bold text-black pt-3 border-t border-[#EAEAEA]">
                     <span>Total Amount</span>
-                    <span className="text-[#FF4D00]">Rs. {total.toLocaleString('en-IN')}</span>
+                    <span className="text-[#DC2626]">Rs. {total.toLocaleString('en-IN')}</span>
                   </div>
                   <p className="text-[10px] text-[#888888] pt-1">Inclusive of GST and shipping</p>
                 </div>
@@ -331,7 +336,7 @@ function CartContent() {
                     <span>Razorpay Secure</span>
                   </div>
                   <div className="flex items-center space-x-2">
-                    <Truck className="w-4 h-4 text-[#FF4D00]" />
+                    <Truck className="w-4 h-4 text-[#DC2626]" />
                     <span>Shiprocket Express</span>
                   </div>
                 </div>

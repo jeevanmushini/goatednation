@@ -406,9 +406,9 @@ export default function AdminTicketsPage() {
       {/* ───────────────────────────────────────────────────────────────── */}
       {/* 2. TWO-PANE RESOLUTION WORKBENCH                                  */}
       {/* ───────────────────────────────────────────────────────────────── */}
-      <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 min-h-[700px]">
+      <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 lg:min-h-[700px]">
         {/* ── LEFT PANE: QUEUE (4 COLS) ── */}
-        <div className="lg:col-span-4 bg-white border border-[#E5E5E5] flex flex-col h-[700px]">
+        <div className="lg:col-span-4 bg-white border border-[#E5E5E5] flex flex-col h-[420px] lg:h-[700px]">
           {/* Queue Header & Filters */}
           <div className="p-4 border-b border-[#E5E5E5] space-y-3">
             <form onSubmit={handleSearch} className="relative">
@@ -498,7 +498,7 @@ export default function AdminTicketsPage() {
         </div>
 
         {/* ── RIGHT PANE: RESOLUTION WORKSPACE (8 COLS) ── */}
-        <div className="lg:col-span-8 bg-white border border-[#E5E5E5] flex flex-col h-[700px] overflow-hidden">
+        <div className="lg:col-span-8 bg-white border border-[#E5E5E5] flex flex-col min-h-[500px] lg:h-[700px] overflow-hidden">
           {loadingWorkspace ? (
             <div className="flex-1 flex items-center justify-center text-[#888888]">
               LOADING WORKSPACE DATA...

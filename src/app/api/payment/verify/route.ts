@@ -18,9 +18,9 @@ export async function POST(req: NextRequest) {
   try {
     const body: PaymentVerificationRequest = await req.json();
 
-    if (!body.razorpay_order_id || !body.razorpay_payment_id) {
+    if (!body.razorpay_order_id || !body.razorpay_payment_id || !body.razorpay_signature) {
       return NextResponse.json(
-        { success: false, error: 'Order ID and Payment ID are required' },
+        { success: false, error: 'Order ID, Payment ID, and signature are required' },
         { status: 400 }
       );
     }
@@ -73,10 +73,17 @@ export async function POST(req: NextRequest) {
           body.razorpay_payment_id
         );
       } else {
+        if (!livePayment) {
+          return NextResponse.json(
+            { success: false, error: 'Order record not found for verification.' },
+            { status: 404 }
+          );
+        }
         await saveOrderToNeon({
           id: body.razorpay_order_id,
           razorpayOrderId: body.razorpay_order_id,
           razorpayPaymentId: body.razorpay_payment_id,
+          totalAmount: Math.round(Number(livePayment.amount || 0) / 100),
           status: 'PAID',
           items: [],
         }).catch((err) => {
@@ -97,11 +104,27 @@ export async function POST(req: NextRequest) {
           ).catch((err) => ({ success: false, error: err instanceof Error ? err.message : 'Stock error' }));
           if (!stockRes.success) {
             console.error(`[Payment Verify] Stock exhaustion alert for order ${order.id}: ${stockRes.error}`);
+            const { refundRazorpayPayment } = await import('../../../../lib/razorpay');
+            const refund = await refundRazorpayPayment(
+              body.razorpay_payment_id,
+              livePayment?.amount,
+              { reason: 'Auto-refund: insufficient stock on capture', order_id: order.id }
+            ).catch(() => ({ success: false, error: 'Auto-refund failed' }));
             await saveOrderToNeon({
               id: order.id,
-              lastShippingError: `Stock check alert: ${stockRes.error || 'Insufficient stock'}`,
+              status: refund.success ? 'REFUNDED' : order.status,
+              lastShippingError: `Stock check alert: ${stockRes.error || 'Insufficient stock'}${refund.success ? ' (Auto-refunded)' : ''}`,
               items: [],
             }).catch(() => { });
+            return NextResponse.json(
+              {
+                success: false,
+                error: refund.success
+                  ? 'Item went out of stock during checkout. Your payment has been automatically refunded.'
+                  : 'Item went out of stock during checkout. Please contact support for an immediate refund.',
+              },
+              { status: 409 }
+            );
           }
         }
       }

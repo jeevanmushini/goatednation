@@ -255,6 +255,19 @@ export const ZeninCategory3DStack: React.FC<ZeninCategory3DStackProps> = ({ init
               return (
                 <div
                   key={item.id}
+                  role="button"
+                  tabIndex={0}
+                  aria-label={isCenter ? `Explore ${item.title}` : `Focus ${item.title}`}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter' || e.key === ' ') {
+                      e.preventDefault();
+                      if (isCenter && resolvedHref) {
+                        router.push(resolvedHref);
+                      } else {
+                        setActiveIndex(index);
+                      }
+                    }
+                  }}
                   onClick={() => {
                     if (hasMoved.current) return;
                     if (isCenter && resolvedHref) {
@@ -263,7 +276,7 @@ export const ZeninCategory3DStack: React.FC<ZeninCategory3DStackProps> = ({ init
                       setActiveIndex(index);
                     }
                   }}
-                  className={`absolute inset-0 rounded-2xl overflow-hidden cursor-pointer bg-[#0A0A0A] border border-[#222222] shadow-[0_20px_40px_rgba(0,0,0,0.35)] ${
+                  className={`absolute inset-0 rounded-2xl overflow-hidden cursor-pointer bg-[#0A0A0A] border border-[#222222] shadow-[0_20px_40px_rgba(0,0,0,0.35)] focus:outline-none focus:ring-2 focus:ring-[#DC2626] ${
                     isDragging ? 'transition-none' : 'transition-all duration-300 ease-out'
                   }`}
                   style={{

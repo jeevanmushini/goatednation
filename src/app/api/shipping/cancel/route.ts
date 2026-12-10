@@ -1,7 +1,11 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { cancelShiprocketOrder } from '../../../../lib/shiprocket';
 import { requireAdmin } from '../../../../lib/auth/adminAuth';
-import { getOrderByIdFromNeon, updateOrderStatusInNeon } from '../../../../lib/db/neon';
+import {
+  getOrderByIdFromNeon,
+  updateOrderStatusInNeon,
+  restoreOrderInventoryAndCoupon,
+} from '../../../../lib/db/neon';
 import { recordShipmentEvent } from '../../../../lib/shippingLedger';
 
 export async function POST(req: NextRequest) {
@@ -50,6 +54,7 @@ export async function POST(req: NextRequest) {
     // Only update local shipment state after Shiprocket confirms cancellation
     if (result.success && existingOrder) {
       await updateOrderStatusInNeon(existingOrder.id, 'CANCELLED').catch(() => {});
+      await restoreOrderInventoryAndCoupon(existingOrder).catch(() => {});
       recordShipmentEvent({
         orderId: existingOrder.id,
         awbCode: existingOrder.awbCode || '',

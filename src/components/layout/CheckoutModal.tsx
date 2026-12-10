@@ -337,11 +337,18 @@ export const CheckoutModal: React.FC<CheckoutModalProps> = ({ isOpen, onClose })
 
               const verifyData = await verifyRes.json();
               if (verifyData.success) {
-                await dispatchShiprocket(response.razorpay_order_id);
+                // Payment is captured and verified; clear cart immediately to prevent double-payment retries
                 if (typeof window !== 'undefined') {
                   sessionStorage.removeItem('gn_abandoned_cart_id');
                 }
                 clearCart();
+                try {
+                  await dispatchShiprocket(response.razorpay_order_id);
+                } catch (srErr) {
+                  console.warn('[Checkout] Post-payment Shiprocket sync deferred:', srErr);
+                  setOrderId(response.razorpay_order_id);
+                  setStep('success');
+                }
               } else {
                 setCheckoutError(`Payment verification failed: ${verifyData.error || 'Invalid signature'}`);
               }
@@ -415,7 +422,12 @@ export const CheckoutModal: React.FC<CheckoutModalProps> = ({ isOpen, onClose })
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/55 backdrop-blur-xs p-4 overflow-y-auto">
+    <div
+      role="dialog"
+      aria-modal="true"
+      aria-label="Checkout"
+      className="fixed inset-0 z-50 flex items-center justify-center bg-black/55 backdrop-blur-xs p-4 overflow-y-auto"
+    >
       <div className="relative w-full max-w-xl bg-white border-2 border-black rounded-2xl shadow-2xl overflow-hidden my-8">
         {/* Modal Header */}
         <div className="flex items-center justify-between px-6 py-4 border-b border-[#EAEAEA] bg-[#FAFAFA]">
@@ -506,7 +518,7 @@ export const CheckoutModal: React.FC<CheckoutModalProps> = ({ isOpen, onClose })
                 />
               </div>
 
-              <div className="grid grid-cols-3 gap-3">
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
                 <div>
                   <label className="block text-[11px] font-mono font-semibold uppercase tracking-wider text-[#555555] mb-1">
                     Pincode
@@ -615,15 +627,22 @@ export const CheckoutModal: React.FC<CheckoutModalProps> = ({ isOpen, onClose })
               </div>
 
               {/* Payment Method Cards */}
-              <div className="space-y-2.5">
+              <div className="space-y-2.5" role="radiogroup" aria-label="Payment method">
                 <label
-                  onClick={() => setPaymentMethod('upi')}
-                  className={`flex items-center justify-between p-3.5 rounded-xl border cursor-pointer transition-all ${
+                  className={`flex items-center justify-between p-3.5 rounded-xl border cursor-pointer transition-all focus-within:ring-2 focus-within:ring-black ${
                     paymentMethod === 'upi'
                       ? 'bg-white border-2 border-black shadow-xs'
                       : 'bg-[#FAFAFA] border-[#E5E5E5] hover:border-[#BDBDBD]'
                   }`}
                 >
+                  <input
+                    type="radio"
+                    name="paymentMethod"
+                    value="upi"
+                    checked={paymentMethod === 'upi'}
+                    onChange={() => setPaymentMethod('upi')}
+                    className="sr-only"
+                  />
                   <div className="flex items-center space-x-3">
                     <Smartphone className="w-5 h-5 text-[#DC2626]" />
                     <div>
@@ -652,13 +671,20 @@ export const CheckoutModal: React.FC<CheckoutModalProps> = ({ isOpen, onClose })
                 )}
 
                 <label
-                  onClick={() => setPaymentMethod('card')}
-                  className={`flex items-center justify-between p-3.5 rounded-xl border cursor-pointer transition-all ${
+                  className={`flex items-center justify-between p-3.5 rounded-xl border cursor-pointer transition-all focus-within:ring-2 focus-within:ring-black ${
                     paymentMethod === 'card'
                       ? 'bg-white border-2 border-black shadow-xs'
                       : 'bg-[#FAFAFA] border-[#E5E5E5] hover:border-[#BDBDBD]'
                   }`}
                 >
+                  <input
+                    type="radio"
+                    name="paymentMethod"
+                    value="card"
+                    checked={paymentMethod === 'card'}
+                    onChange={() => setPaymentMethod('card')}
+                    className="sr-only"
+                  />
                   <div className="flex items-center space-x-3">
                     <CreditCard className="w-5 h-5 text-black" />
                     <div>
@@ -669,13 +695,20 @@ export const CheckoutModal: React.FC<CheckoutModalProps> = ({ isOpen, onClose })
                 </label>
 
                 <label
-                  onClick={() => setPaymentMethod('cod')}
-                  className={`flex items-center justify-between p-3.5 rounded-xl border cursor-pointer transition-all ${
+                  className={`flex items-center justify-between p-3.5 rounded-xl border cursor-pointer transition-all focus-within:ring-2 focus-within:ring-black ${
                     paymentMethod === 'cod'
                       ? 'bg-white border-2 border-black shadow-xs'
                       : 'bg-[#FAFAFA] border-[#E5E5E5] hover:border-[#BDBDBD]'
                   }`}
                 >
+                  <input
+                    type="radio"
+                    name="paymentMethod"
+                    value="cod"
+                    checked={paymentMethod === 'cod'}
+                    onChange={() => setPaymentMethod('cod')}
+                    className="sr-only"
+                  />
                   <div className="flex items-center space-x-3">
                     <Banknote className="w-5 h-5 text-[#16A34A]" />
                     <div>
@@ -686,13 +719,20 @@ export const CheckoutModal: React.FC<CheckoutModalProps> = ({ isOpen, onClose })
                 </label>
 
                 <label
-                  onClick={() => setPaymentMethod('netbanking')}
-                  className={`flex items-center justify-between p-3.5 rounded-xl border cursor-pointer transition-all ${
+                  className={`flex items-center justify-between p-3.5 rounded-xl border cursor-pointer transition-all focus-within:ring-2 focus-within:ring-black ${
                     paymentMethod === 'netbanking'
                       ? 'bg-white border-2 border-black shadow-xs'
                       : 'bg-[#FAFAFA] border-[#E5E5E5] hover:border-[#BDBDBD]'
                   }`}
                 >
+                  <input
+                    type="radio"
+                    name="paymentMethod"
+                    value="netbanking"
+                    checked={paymentMethod === 'netbanking'}
+                    onChange={() => setPaymentMethod('netbanking')}
+                    className="sr-only"
+                  />
                   <div className="flex items-center space-x-3">
                     <Building className="w-5 h-5 text-[#555555]" />
                     <div>

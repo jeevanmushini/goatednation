@@ -257,12 +257,13 @@ export default function AdminHomepageCmsPage() {
                             src={bottom.image}
                             alt={bottom.name}
                             fill
+                            unoptimized
                             className="object-contain"
                           />
                         ) : null}
                       </div>
                       <div className="min-w-0">
-                        <span className="text-[10px] font-mono text-[#FF4D00] font-bold">
+                        <span className="text-[10px] font-mono text-[#DC2626] font-bold">
                           #{index + 1} &bull; {bottom.badge}
                         </span>
                         <h4 className="text-xs font-mono font-bold text-black truncate">{bottom.name}</h4>
@@ -348,7 +349,7 @@ export default function AdminHomepageCmsPage() {
                       type="text"
                       value={currentBottom.price}
                       onChange={(e) => updateHeroBottom(currentBottom.id, { price: e.target.value })}
-                      className="w-full bg-[#FAFAFA] border border-[#D5D5D5] rounded px-3 py-2 text-xs text-[#FF4D00] font-mono font-bold outline-none focus:border-black"
+                      className="w-full bg-[#FAFAFA] border border-[#D5D5D5] rounded px-3 py-2 text-xs text-[#DC2626] font-mono font-bold outline-none focus:border-black"
                     />
                   </div>
 
@@ -404,7 +405,7 @@ export default function AdminHomepageCmsPage() {
                   </select>
 
                   <label className="block text-xs font-mono text-[#666666] mb-1">
-                    Link / Destination URL <span className="text-[10px] text-[#FF4D00]">(Auto-linked to Product Page)</span>
+                    Link / Destination URL <span className="text-[10px] text-[#DC2626]">(Auto-linked to Product Page)</span>
                   </label>
                   <input
                     type="text"
@@ -491,12 +492,13 @@ export default function AdminHomepageCmsPage() {
                             src={card.image}
                             alt={card.title}
                             fill
+                            unoptimized
                             className="object-cover"
                           />
                         ) : null}
                       </div>
                       <div className="min-w-0">
-                        <span className="text-[10px] font-mono text-[#FF4D00] font-bold uppercase">
+                        <span className="text-[10px] font-mono text-[#DC2626] font-bold uppercase">
                           {card.category}
                         </span>
                         <h4 className="text-xs font-mono font-bold text-black truncate">{card.title}</h4>
@@ -775,7 +777,7 @@ export default function AdminHomepageCmsPage() {
               max={50}
               value={settings?.prepaidDiscountPercent ?? 15}
               onChange={(e) => updateSettings({ prepaidDiscountPercent: Math.max(0, Math.min(50, Number(e.target.value) || 0)) })}
-              className="w-40 bg-[#FAFAFA] border border-[#D5D5D5] rounded px-3 py-2 text-xs text-[#FF4D00] font-mono font-bold outline-none focus:border-black"
+              className="w-40 bg-[#FAFAFA] border border-[#D5D5D5] rounded px-3 py-2 text-xs text-[#DC2626] font-mono font-bold outline-none focus:border-black"
             />
             <p className="text-[10px] font-mono text-[#888888] mt-1">
               Set to 0 to disable automatic prepaid discount at checkout.

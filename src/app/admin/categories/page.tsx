@@ -109,7 +109,7 @@ export default function AdminCategoriesPage() {
           >
             <div>
               <div className="relative w-full aspect-[16/10] rounded-lg overflow-hidden bg-[#F5F5F5] mb-4 border border-[#EEEEEE]">
-                <Image src={c.image || '/images/placeholder-product.svg'} alt={c.title} fill sizes="(max-width: 768px) 100vw, 33vw" className="object-cover" />
+                <Image src={c.image || '/images/placeholder-product.svg'} alt={c.title} fill sizes="(max-width: 768px) 100vw, 33vw" unoptimized className="object-cover" />
                 <div className="absolute top-2 right-2 flex space-x-1">
                   <button
                     onClick={() => openEditModal(c)}

@@ -36,11 +36,18 @@ async function verifyEdgeJwt(token: string): Promise<{ role?: string; exp?: numb
     );
     if (!valid) return null;
 
+    const header = JSON.parse(
+      atob(
+        headerB64.replace(/-/g, '+').replace(/_/g, '/').padEnd(headerB64.length + ((4 - (headerB64.length % 4)) % 4), '=')
+      )
+    ) as { alg?: string };
+    if (header.alg !== 'HS256') return null;
+
     const payloadJson = atob(
       payloadB64.replace(/-/g, '+').replace(/_/g, '/').padEnd(payloadB64.length + ((4 - (payloadB64.length % 4)) % 4), '=')
     );
     const payload = JSON.parse(payloadJson) as { role?: string; exp?: number };
-    if (payload.exp && payload.exp < Math.floor(Date.now() / 1000)) {
+    if (typeof payload.exp !== 'number' || payload.exp < Math.floor(Date.now() / 1000)) {
       return null;
     }
     return payload;
@@ -113,5 +120,5 @@ export async function middleware(request: NextRequest) {
 }
 
 export const config = {
-  matcher: ['/admin/:path*', '/api/:path*'],
+  matcher: ['/((?!_next/static|_next/image|favicon\\.ico|.*\\.(?:svg|png|jpg|jpeg|gif|webp|ico)$).*)'],
 };

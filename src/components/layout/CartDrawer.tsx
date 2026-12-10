@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import Link from 'next/link';
 import Image from 'next/image';
 import { X, Trash2, Plus, Minus, ShoppingBag, ArrowRight, ShieldCheck, Tag } from 'lucide-react';
@@ -25,7 +25,14 @@ export const CartDrawer: React.FC = () => {
     getShipping,
     getTotal,
     getItemCount,
+    syncWithCatalog,
   } = useCartStore();
+
+  useEffect(() => {
+    if (isOpen) {
+      syncWithCatalog();
+    }
+  }, [isOpen, syncWithCatalog]);
 
   const [couponInput, setCouponInput] = useState('');
   const [isCheckoutOpen, setIsCheckoutOpen] = useState(false);

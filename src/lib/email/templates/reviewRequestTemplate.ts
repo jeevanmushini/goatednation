@@ -1,4 +1,4 @@
-import { renderEmailLayout } from './baseTemplate';
+import { renderEmailLayout, escapeHtml } from './baseTemplate';
 
 export interface ReviewRequestParams {
   customerName: string;
@@ -24,7 +24,11 @@ export function getReviewRequestEmailHtml(params: ReviewRequestParams): string {
   } = params;
 
   const appUrl = process.env.NEXT_PUBLIC_APP_URL || process.env.SITE_URL || 'https://goatednation.com';
-  const reviewBaseUrl = `${appUrl}/products/${productSlug}#reviews`;
+  const reviewBaseUrl = `${appUrl}/products/${encodeURIComponent(productSlug)}#reviews`;
+  const safeCustomerName = escapeHtml(customerName.toUpperCase());
+  const safeProductTitle = escapeHtml(productTitle);
+  const safeProductImage = escapeHtml(/^https?:\/\//i.test(productImage) ? productImage : '');
+  const safeOrderId = orderId ? escapeHtml(orderId) : '';
 
   const content = `
     <!-- Top Kanji Badge -->
@@ -36,20 +40,20 @@ export function getReviewRequestEmailHtml(params: ReviewRequestParams): string {
         HOW DOES THE HEAVYWEIGHT FIT?
       </h1>
       <p style="font-family: 'Courier New', Courier, monospace; font-size: 12px; color: #666666; margin: 0;">
-        ${customerName.toUpperCase()}, your recent parcel has arrived. Your fit feedback guides the syndicate.
+        ${safeCustomerName}, your recent parcel has arrived. Your fit feedback guides the syndicate.
       </p>
     </div>
 
     <!-- Product Showcase Card -->
     <div style="background-color: #FAFAFA; border: 1px solid #E5E5E5; border-radius: 8px; padding: 20px; text-align: center; margin-bottom: 24px;">
       <div style="margin-bottom: 14px;">
-        <img src="${productImage}" alt="${productTitle}" width="160" height="160" style="width: 160px; height: 160px; object-fit: cover; border-radius: 6px; border: 1px solid #DCDCDC; display: inline-block;" />
+        <img src="${safeProductImage}" alt="${safeProductTitle}" width="160" height="160" style="width: 160px; height: 160px; object-fit: cover; border-radius: 6px; border: 1px solid #DCDCDC; display: inline-block;" />
       </div>
       <div style="font-family: 'Courier New', Courier, monospace; font-size: 15px; font-weight: 800; text-transform: uppercase; color: #000000; margin-bottom: 4px;">
-        ${productTitle}
+        ${safeProductTitle}
       </div>
       <div style="font-family: 'Courier New', Courier, monospace; font-size: 11px; color: #777777;">
-        ${orderId ? `From Order #${orderId} &bull; ` : ''}100% French Terry / Heavyweight Tokyo Cut
+        ${safeOrderId ? `From Order #${safeOrderId} &bull; ` : ''}100% French Terry / Heavyweight Tokyo Cut
       </div>
     </div>
 

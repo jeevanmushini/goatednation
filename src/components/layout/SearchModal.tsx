@@ -39,7 +39,9 @@ export const SearchModal: React.FC<SearchModalProps> = ({ isOpen, onClose }) => 
     };
     const prevOverflow = document.body.style.overflow;
     if (isOpen) {
-      void useCmsStore.getState().syncFromServer();
+      if (cmsProducts.length === 0) {
+        void useCmsStore.getState().syncFromServer();
+      }
       const id = requestAnimationFrame(() => setQuery(''));
       window.addEventListener('keydown', handleKeyDown);
       if (prevOverflow !== 'hidden') {
@@ -72,6 +74,9 @@ export const SearchModal: React.FC<SearchModalProps> = ({ isOpen, onClose }) => 
   return (
     <div
       onClick={onClose}
+      role="dialog"
+      aria-modal="true"
+      aria-label="Search products"
       className="fixed inset-0 z-50 flex items-start justify-center pt-20 bg-black/60 px-4"
     >
       <div
@@ -85,20 +90,25 @@ export const SearchModal: React.FC<SearchModalProps> = ({ isOpen, onClose }) => 
             type="text"
             value={query}
             onChange={(e) => setQuery(e.target.value)}
+            aria-label="Search anime streetwear products"
             placeholder="Search anime, oversized hoodies, acid-wash tees..."
             autoFocus
             className="w-full bg-transparent text-white placeholder-[#666666] outline-none text-base font-sans"
           />
           {query && (
             <button
+              type="button"
               onClick={() => setQuery('')}
+              aria-label="Clear search query"
               className="p-1 mr-2 text-[#777777] hover:text-white"
             >
               <X className="w-4 h-4" />
             </button>
           )}
           <button
+            type="button"
             onClick={onClose}
+            aria-label="Close search modal"
             className="p-1.5 rounded-lg bg-[#1C1C1C] hover:bg-[#282828] text-[#A0A0A0] hover:text-white transition-colors"
           >
             <X className="w-5 h-5" />

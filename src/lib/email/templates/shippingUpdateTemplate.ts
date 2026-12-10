@@ -1,4 +1,4 @@
-import { renderEmailLayout } from './baseTemplate';
+import { renderEmailLayout, escapeHtml } from './baseTemplate';
 
 export interface ShippingUpdateParams {
   orderId: string;
@@ -23,7 +23,14 @@ export function getShippingUpdateEmailHtml(params: ShippingUpdateParams): string
   } = params;
 
   const appUrl = process.env.NEXT_PUBLIC_APP_URL || process.env.SITE_URL || 'https://goatednation.com';
-  const liveTrackingLink = trackingUrl || `https://shiprocket.co/tracking/${awbCode}`;
+  const rawTrackingLink = trackingUrl || `https://shiprocket.co/tracking/${encodeURIComponent(awbCode)}`;
+  const liveTrackingLink =
+    /^https?:\/\//i.test(rawTrackingLink) ? rawTrackingLink : `https://shiprocket.co/tracking/${encodeURIComponent(awbCode)}`;
+  const safeOrderId = escapeHtml(orderId);
+  const safeCustomerName = escapeHtml(customerName.toUpperCase());
+  const safeCourierName = escapeHtml(courierName.toUpperCase());
+  const safeAwbCode = escapeHtml(awbCode);
+  const safeTrackingHref = escapeHtml(liveTrackingLink);
 
   let statusTitle = 'PACKAGE DISPATCHED';
   let statusBadge = 'DISPATCHED // 発送済み';
@@ -71,7 +78,7 @@ export function getShippingUpdateEmailHtml(params: ShippingUpdateParams): string
       </tr>
       <tr>
         <td style="font-family: 'Courier New', Courier, monospace; font-size: 11px; color: #777777; letter-spacing: 0.1em; padding-bottom: 24px;">
-          ORDER: #${orderId} &bull; RECIPIENT: ${customerName.toUpperCase()}
+          ORDER: #${safeOrderId} &bull; RECIPIENT: ${safeCustomerName}
         </td>
       </tr>
     </table>
@@ -90,7 +97,7 @@ export function getShippingUpdateEmailHtml(params: ShippingUpdateParams): string
                 CARRIER LOGISTICS
               </td>
               <td align="right" style="font-family: 'Courier New', Courier, monospace; font-size: 11px; font-weight: 700; color: #000000; padding-bottom: 6px;">
-                ${courierName.toUpperCase()}
+                ${safeCourierName}
               </td>
             </tr>
             <tr>
@@ -98,7 +105,7 @@ export function getShippingUpdateEmailHtml(params: ShippingUpdateParams): string
                 AWB TRACKING NUMBER
               </td>
               <td align="right" style="font-family: 'Courier New', Courier, monospace; font-size: 12px; font-weight: 800; color: #000000; letter-spacing: 0.05em;">
-                ${awbCode}
+                ${safeAwbCode}
               </td>
             </tr>
           </table>
@@ -110,7 +117,7 @@ export function getShippingUpdateEmailHtml(params: ShippingUpdateParams): string
     <table width="100%" border="0" cellpadding="0" cellspacing="0" style="margin-bottom: 20px;">
       <tr>
         <td align="center">
-          <a href="${liveTrackingLink}" target="_blank" style="display: block; width: 100%; max-width: 320px; background-color: #000000; color: #FFFFFF; font-family: 'Courier New', Courier, monospace; font-size: 12px; font-weight: 700; letter-spacing: 0.2em; text-transform: uppercase; text-align: center; padding: 14px 24px; text-decoration: none; border-radius: 4px; box-shadow: 0 4px 12px rgba(0,0,0,0.15);">
+          <a href="${safeTrackingHref}" target="_blank" style="display: block; width: 100%; max-width: 320px; background-color: #000000; color: #FFFFFF; font-family: 'Courier New', Courier, monospace; font-size: 12px; font-weight: 700; letter-spacing: 0.2em; text-transform: uppercase; text-align: center; padding: 14px 24px; text-decoration: none; border-radius: 4px; box-shadow: 0 4px 12px rgba(0,0,0,0.15);">
             TRACK SHIPMENT LIVE &rarr;
           </a>
         </td>

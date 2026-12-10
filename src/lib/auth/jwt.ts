@@ -98,11 +98,16 @@ export function verifyJwt(token: string): JwtPayload | null {
       return null;
     }
 
+    const header: { alg?: string } = JSON.parse(base64UrlDecode(encodedHeader));
+    if (header.alg !== 'HS256') {
+      return null;
+    }
+
     const payload: JwtPayload = JSON.parse(base64UrlDecode(encodedPayload));
 
-    // Check expiration
+    // Check expiration (require exp claim)
     const now = Math.floor(Date.now() / 1000);
-    if (payload.exp && payload.exp < now) {
+    if (typeof payload.exp !== 'number' || payload.exp < now) {
       return null;
     }
 

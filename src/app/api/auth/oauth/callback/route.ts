@@ -12,18 +12,35 @@ const OAUTH_STATE_SECRET =
     ? ''
     : 'goated-nation-tokyo-jwt-super-secret-key-2026-secure');
 
+function isAllowedOAuthHost(host: string): boolean {
+  const cleanHost = host.split(':')[0].toLowerCase();
+  if (cleanHost === 'localhost' || cleanHost === '127.0.0.1') return true;
+  if (cleanHost === 'goatednation.com' || cleanHost.endsWith('.goatednation.com')) return true;
+  const configured = [process.env.SITE_URL, process.env.NEXT_PUBLIC_SITE_URL]
+    .filter(Boolean)
+    .map((u) => {
+      try {
+        return new URL(u as string).hostname.toLowerCase();
+      } catch {
+        return '';
+      }
+    })
+    .filter(Boolean);
+  return configured.includes(cleanHost);
+}
+
 function resolveRequestOrigin(req: NextRequest): string {
   const fwdHost = req.headers.get('x-forwarded-host') || req.headers.get('host');
   const fwdProto =
     req.headers.get('x-forwarded-proto') ||
     (fwdHost?.includes('localhost') || fwdHost?.startsWith('127.0.0.1') ? 'http' : 'https');
-  if (fwdHost) {
+  if (fwdHost && isAllowedOAuthHost(fwdHost)) {
     return `${fwdProto}://${fwdHost}`.replace(/\/+$/, '');
   }
   return (
-    req.nextUrl.origin ||
     process.env.SITE_URL ||
     process.env.NEXT_PUBLIC_SITE_URL ||
+    req.nextUrl.origin ||
     'http://localhost:3000'
   ).replace(/\/+$/, '');
 }
@@ -137,10 +154,10 @@ export async function GET(req: NextRequest) {
 
     const existingUser = await findUserByEmail(email);
 
-    // Disallow auto-linking OAuth onto ADMIN accounts unless provider is already google (SEC-06)
-    if (existingUser && existingUser.role === 'ADMIN' && existingUser.provider !== 'google') {
+    // Disallow silent auto-linking OAuth onto existing credentials accounts (SEC-06)
+    if (existingUser && existingUser.provider !== 'google') {
       return NextResponse.redirect(
-        `${siteUrl}/login?error=AdminPasswordLoginRequired`
+        `${siteUrl}/login?error=PasswordLoginRequired`
       );
     }
 

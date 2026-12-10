@@ -342,6 +342,7 @@ export default function AdminTeamPage() {
                               alt={member.name}
                               width={32}
                               height={32}
+                              unoptimized
                               className="w-full h-full object-cover"
                             />
                           ) : (

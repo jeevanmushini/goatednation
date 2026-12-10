@@ -3,6 +3,7 @@ import { requireAuth } from '@/lib/auth/adminAuth';
 import {
   getOrderByIdFromNeon,
   updateOrderStatusInNeon,
+  claimOrderReturnRequested,
   createTicketInNeon,
 } from '@/lib/db/neon';
 import { createShiprocketReturnOrder } from '@/lib/shiprocket';
@@ -60,6 +61,14 @@ export async function POST(
             'Returns are available once the order is delivered. If you have not received it yet, you can cancel the order instead.',
         },
         { status: 400 }
+      );
+    }
+
+    const claimedReturn = await claimOrderReturnRequested(order.id);
+    if (!claimedReturn) {
+      return NextResponse.json(
+        { success: false, error: 'A return or exchange request is already active for this order.' },
+        { status: 409 }
       );
     }
 
@@ -123,6 +132,7 @@ export async function POST(
     });
 
     if (!returnRes.success) {
+      await updateOrderStatusInNeon(order.id, 'DELIVERED').catch(() => {});
       return NextResponse.json(
         {
           success: false,
@@ -133,13 +143,6 @@ export async function POST(
     }
 
     const returnAwb = returnRes.awbCode || 'RET-PENDING';
-    const statusUpdated = await updateOrderStatusInNeon(order.id, 'RETURN_REQUESTED');
-    if (!statusUpdated) {
-      return NextResponse.json(
-        { success: false, error: 'Reverse pickup booked, but failed to update order status in database.' },
-        { status: 500 }
-      );
-    }
 
     recordShipmentEvent({
       orderId: order.id,

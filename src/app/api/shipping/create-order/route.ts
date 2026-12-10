@@ -8,6 +8,7 @@ import {
   incrementCouponUsageInNeon,
   claimOrderCouponCounted,
   decrementProductStock,
+  restoreProductStock,
   getProductsFromNeon,
   getCmsDataFromNeon,
   validateCouponInNeon,
@@ -192,10 +193,43 @@ export async function POST(req: NextRequest) {
       weight: specs.weight,
     };
 
+    const stockItemsToReserve =
+      payload.paymentMethod === 'COD' && !existingOrder
+        ? authoritativeItems
+            .map((i) => {
+              const itemWithId = i as { productId?: string; sku?: string; units?: number };
+              const baseProductId =
+                itemWithId.productId ||
+                (itemWithId.sku?.includes('-')
+                  ? itemWithId.sku.split('-').slice(0, -1).join('-')
+                  : itemWithId.sku);
+              return baseProductId
+                ? { productId: baseProductId, quantity: Number(i.units || 1) }
+                : null;
+            })
+            .filter((x): x is { productId: string; quantity: number } => Boolean(x))
+        : [];
+
+    if (stockItemsToReserve.length > 0) {
+      const stockRes = await decrementProductStock(stockItemsToReserve);
+      if (!stockRes.success) {
+        return NextResponse.json(
+          {
+            success: false,
+            error: stockRes.error || 'One or more items are out of stock.',
+          },
+          { status: 409 }
+        );
+      }
+    }
+
     const shiprocketOrder = await createShiprocketOrder(verifiedPayload);
 
     // SHIP-01: Do not fake success if Shiprocket returned an error
     if (!shiprocketOrder.success) {
+      if (stockItemsToReserve.length > 0) {
+        await restoreProductStock(stockItemsToReserve).catch(() => {});
+      }
       return NextResponse.json(
         {
           success: false,
@@ -240,15 +274,6 @@ export async function POST(req: NextRequest) {
     }).catch((err) => {
       console.warn('[Shipping API] Failed to record order in Neon:', err);
     });
-
-    if (payload.paymentMethod === 'COD' && !existingOrder) {
-      await decrementProductStock(
-        authoritativeItems.map((i) => {
-          const baseProductId = i.sku?.includes('-') ? i.sku.split('-').slice(0, -1).join('-') : i.sku;
-          return { productId: baseProductId, quantity: Number(i.units || 1) };
-        })
-      ).catch(() => { });
-    }
 
     if (payload.email) {
       await markCheckoutRecovered(payload.email).catch(() => { });

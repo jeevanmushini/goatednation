@@ -29,6 +29,8 @@ export function verifyTicketAccessToken(
 ): boolean {
   if (!providedToken) return false;
   const expected = generateTicketAccessToken(ticketId, email);
-  if (expected.length !== providedToken.length) return false;
-  return crypto.timingSafeEqual(Buffer.from(expected), Buffer.from(providedToken));
+  const bufA = Buffer.from(expected, 'utf8');
+  const bufB = Buffer.from(providedToken, 'utf8');
+  if (bufA.length !== bufB.length) return false;
+  return crypto.timingSafeEqual(bufA, bufB);
 }

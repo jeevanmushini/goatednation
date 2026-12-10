@@ -1,4 +1,4 @@
-import { renderEmailLayout } from './baseTemplate';
+import { renderEmailLayout, escapeHtml } from './baseTemplate';
 
 export interface WelcomeEmailParams {
   name?: string;
@@ -10,7 +10,8 @@ export interface WelcomeEmailParams {
  */
 export function getWelcomeEmailHtml({ name, discountCode = 'WELCOME10' }: WelcomeEmailParams): string {
   const appUrl = process.env.NEXT_PUBLIC_APP_URL || process.env.SITE_URL || 'https://goatednation.com';
-  const customerName = name ? name.toUpperCase() : 'COLLECTOR';
+  const customerName = escapeHtml(name ? name.toUpperCase() : 'COLLECTOR');
+  const safeDiscountCode = escapeHtml(discountCode);
 
   const content = `
     <!-- Top Badge -->
@@ -44,7 +45,7 @@ export function getWelcomeEmailHtml({ name, discountCode = 'WELCOME10' }: Welcom
             EXCLUSIVE INITIATION PRIVILEGE // 10% OFF FIRST DROP
           </div>
           <div style="font-family: 'Courier New', Courier, monospace; font-size: 26px; font-weight: 900; letter-spacing: 0.25em; color: #DC2626; padding: 8px 16px; background-color: #FFFFFF; display: inline-block; border: 1px solid #E0E0E0; margin-bottom: 8px;">
-            ${discountCode}
+            ${safeDiscountCode}
           </div>
           <div style="font-family: -apple-system, BlinkMacSystemFont, sans-serif; font-size: 11px; color: #777777;">
             Apply this voucher code at checkout. Valid across all mainline capsules.
@@ -72,7 +73,7 @@ export function getWelcomeEmailHtml({ name, discountCode = 'WELCOME10' }: Welcom
 
   return renderEmailLayout({
     title: 'WELCOME TO THE SYNDICATE // GOATED NATION',
-    preheader: `Welcome ${customerName}. Here is your 10% initiation discount code: ${discountCode}`,
+    preheader: `Welcome ${customerName}. Here is your 10% initiation discount code: ${safeDiscountCode}`,
     content,
   });
 }

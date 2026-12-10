@@ -315,7 +315,7 @@ export default function CollectionsClientView({
               </button>
 
               {openDropdown === 'price' && (
-                <div className="absolute left-0 top-full mt-2 w-72 bg-white border border-[#E5E5E5] rounded-xl shadow-xl p-4 z-50 animate-in fade-in slide-in-from-top-1">
+                <div className="absolute right-0 sm:left-0 top-full mt-2 w-72 max-w-[calc(100vw-2rem)] bg-white border border-[#E5E5E5] rounded-xl shadow-xl p-4 z-50 animate-in fade-in slide-in-from-top-1">
                   <div className="flex items-center justify-between pb-3 border-b border-[#F0F0F0] text-[11px] text-[#777777]">
                     <span>The highest price is Rs. {highestProductPrice.toLocaleString('en-IN')}</span>
                     {isPriceFiltered && (
@@ -416,13 +416,7 @@ export default function CollectionsClientView({
           <div className="py-24 text-center">
             <p className="text-base font-mono text-[#555555]">No products match the selected filters.</p>
             <button
-              onClick={() => {
-                setInStockOnly(false);
-                setOutOfStockOnly(false);
-                setMinPrice('');
-                setMaxPrice('');
-                setSortBy('featured');
-              }}
+              onClick={handleResetFilters}
               className="mt-4 px-6 py-2 rounded-lg bg-black text-white text-xs font-mono uppercase tracking-wider hover:bg-neutral-800 transition-colors"
             >
               Clear All Filters

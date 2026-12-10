@@ -296,7 +296,7 @@ export default function AdminProductsPage() {
                   <td className="py-3 px-4">
                     <div className="flex items-center space-x-3">
                       <div className="relative w-12 h-14 rounded-lg overflow-hidden bg-[#F0F0F0] border border-[#EAEAEA] shrink-0">
-                        <Image src={p.images[0] || '/images/placeholder-product.svg'} alt={p.title} fill sizes="48px" className="object-cover" />
+                        <Image src={p.images[0] || '/images/placeholder-product.svg'} alt={p.title} fill sizes="48px" unoptimized className="object-cover" />
                       </div>
                       <div className="min-w-0">
                         <div className="font-bold text-black truncate max-w-xs font-mono text-[11px]">{p.title}</div>

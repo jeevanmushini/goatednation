@@ -20,6 +20,7 @@ interface CartState {
   toggleDrawer: () => void;
   applyCoupon: (code: string) => Promise<boolean>;
   removeCoupon: () => void;
+  syncWithCatalog: () => void;
 
   // Computed values
   getSubtotal: () => number;
@@ -183,6 +184,58 @@ export const useCartStore = create<CartState>()(
       },
 
       removeCoupon: () => set({ appliedCoupon: null, couponError: null }),
+
+      syncWithCatalog: () => {
+        const cmsState = useCmsStore.getState();
+        const products = cmsState.products;
+        if (!products || products.length === 0) return;
+        const deletedSet = new Set(cmsState.deletedProductIds || []);
+        const currentItems = get().items;
+        if (currentItems.length === 0) return;
+
+        let changed = false;
+        const syncedItems: CartItem[] = [];
+        for (const item of currentItems) {
+          if (deletedSet.has(item.productId)) {
+            changed = true;
+            continue;
+          }
+          const prod = products.find((p) => p.id === item.productId);
+          if (!prod) {
+            syncedItems.push(item);
+            continue;
+          }
+          if (!prod.inStock || (prod.stockCount != null && prod.stockCount <= 0)) {
+            changed = true;
+            continue;
+          }
+          const maxStock = prod.stockCount != null ? Math.max(1, prod.stockCount) : Infinity;
+          const clampedQty = Math.min(maxStock, item.quantity);
+          const nextPrice = Number(prod.price ?? item.price);
+          const nextOrig = Number(prod.originalPrice ?? item.originalPrice);
+          const nextImage = prod.images?.[0] || item.image;
+          if (
+            clampedQty !== item.quantity ||
+            nextPrice !== item.price ||
+            nextOrig !== item.originalPrice ||
+            prod.title !== item.title ||
+            nextImage !== item.image
+          ) {
+            changed = true;
+          }
+          syncedItems.push({
+            ...item,
+            title: prod.title || item.title,
+            price: nextPrice,
+            originalPrice: nextOrig,
+            image: nextImage,
+            quantity: clampedQty,
+          });
+        }
+        if (changed) {
+          set({ items: syncedItems });
+        }
+      },
 
       getSubtotal: () => {
         return get().items.reduce((sum, item) => sum + item.price * item.quantity, 0);

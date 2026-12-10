@@ -32,8 +32,17 @@ export const SizeGuideModal: React.FC<SizeGuideModalProps> = ({ isOpen, onClose 
   const activeChart = unit === 'inches' ? sizeChartInches : sizeChartCm;
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4">
-      <div className="relative w-full max-w-lg bg-[#121212] border border-[#262626] rounded-2xl shadow-2xl overflow-hidden p-6">
+    <div
+      role="dialog"
+      aria-modal="true"
+      aria-label="Oversized streetwear size guide"
+      onClick={onClose}
+      className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4"
+    >
+      <div
+        onClick={(e) => e.stopPropagation()}
+        className="relative w-full max-w-lg bg-[#121212] border border-[#262626] rounded-2xl shadow-2xl overflow-hidden p-6"
+      >
         <div className="flex items-center justify-between pb-4 border-b border-[#222222]">
           <div className="flex items-center space-x-2">
             <Ruler className="w-5 h-5 text-[#DC2626]" />
@@ -42,7 +51,9 @@ export const SizeGuideModal: React.FC<SizeGuideModalProps> = ({ isOpen, onClose 
             </h3>
           </div>
           <button
+            type="button"
             onClick={onClose}
+            aria-label="Close size guide"
             className="p-1 rounded-lg text-[#777777] hover:text-white hover:bg-[#1E1E1E] transition-colors"
           >
             <X className="w-5 h-5" />

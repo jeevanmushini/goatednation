@@ -11,6 +11,7 @@ import {
 } from '../../../../lib/db/neon';
 import { createShiprocketOrder } from '../../../../lib/shiprocket';
 import { recordShipmentEvent } from '../../../../lib/shippingLedger';
+import { sendOrderConfirmationEmail } from '../../../../lib/email/mailer';
 
 function safeJsonParse<T>(raw: unknown, fallback: T): T {
   if (typeof raw !== 'string' || !raw.trim()) return fallback;
@@ -238,6 +239,34 @@ export async function POST(req: NextRequest) {
             status: order.status,
             items: [],
           }).catch(() => {});
+        }
+      }
+
+      if (didTransitionToPaid && order && order.userEmail) {
+        try {
+          const emailItems = ((order.items as Array<Record<string, unknown>>) || []).map((i) => ({
+            title: String(i.title || i.name || 'Syndicate Garment'),
+            price: Number(i.price || i.sellingPrice || i.selling_price || 0),
+            quantity: Number(i.quantity || i.units || 1),
+            size: (i.size as string) || undefined,
+            color: (i.color as string) || undefined,
+          }));
+          const computedSubtotal =
+            emailItems.reduce((sum, i) => sum + i.price * i.quantity, 0) ||
+            Number(order.totalAmount || 0) + Number(order.discountAmount || 0);
+          await sendOrderConfirmationEmail({
+            to: order.userEmail,
+            orderId: order.id,
+            customerName: addr.customerName || addr.name || 'Collector',
+            items: emailItems,
+            subtotal: computedSubtotal,
+            shippingCharge: Number(order.shippingCharge || 0),
+            discount: Number(order.discountAmount || 0),
+            totalAmount: order.totalAmount || 0,
+            shippingAddress: addr,
+          });
+        } catch (emailErr) {
+          console.warn('[Razorpay Webhook] Confirmation email notice:', emailErr);
         }
       }
     } else if (event === 'payment.failed') {

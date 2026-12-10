@@ -1,6 +1,11 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { verifyJwt } from '@/lib/auth/jwt';
-import { createTicketInNeon, getTicketsForUserFromNeon } from '@/lib/db/neon';
+import {
+  createTicketInNeon,
+  getTicketsForUserFromNeon,
+  checkRateLimit,
+  getClientIpFromHeaders,
+} from '@/lib/db/neon';
 import { sendTicketCreatedEmail } from '@/lib/email/mailer';
 import { generateTicketAccessToken } from '@/lib/ticketSecurity';
 import { Ticket, TicketCategory, TicketPriority } from '@/types/ticket';
@@ -37,6 +42,23 @@ export async function POST(req: NextRequest) {
       );
     }
 
+    const ip = getClientIpFromHeaders(req.headers);
+    const normalizedEmail = customerEmail.toLowerCase().trim();
+    const ipLimit = await checkRateLimit(`tickets:create:ip:${ip}`, 8, 600);
+    const emailLimit = await checkRateLimit(`tickets:create:email:${normalizedEmail}`, 5, 600);
+    if (!ipLimit.allowed || !emailLimit.allowed) {
+      return NextResponse.json(
+        { success: false, error: 'Too many support requests submitted. Please wait a few minutes.' },
+        { status: 429 }
+      );
+    }
+
+    const safeAttachments = Array.isArray(attachments)
+      ? attachments
+          .filter((u): u is string => typeof u === 'string' && /^https:\/\//i.test(u.trim()))
+          .slice(0, 6)
+      : [];
+
     // Auto-priority classification based on specification table
     let priority: TicketPriority = 'MEDIUM';
     if (category === 'PAYMENT_ISSUE' || category === 'CANCEL_ORDER') {
@@ -62,7 +84,7 @@ export async function POST(req: NextRequest) {
       status: 'OPEN',
       subject: subject.trim(),
       initialMessage: initialMessage.trim(),
-      attachments: Array.isArray(attachments) ? attachments : [],
+      attachments: safeAttachments,
       telemetry: telemetry || {},
       exchangeDetails: exchangeDetails || {},
       paymentDetails: paymentDetails || {},
@@ -95,9 +117,8 @@ export async function POST(req: NextRequest) {
     });
   } catch (error: unknown) {
     console.error('[Tickets API POST] Error:', error);
-    const errMessage = error instanceof Error ? error.message : 'Internal server error';
     return NextResponse.json(
-      { success: false, error: errMessage },
+      { success: false, error: 'Failed to create support ticket.' },
       { status: 500 }
     );
   }

@@ -51,17 +51,17 @@ function writeLedger(data: Record<string, ShipmentRecord>) {
   }
 }
 
-export function recordShipmentEvent(eventData: {
+export async function recordShipmentEvent(eventData: {
   orderId: string;
   awbCode: string;
   shipmentId: string;
   status: string;
   eventType: string;
   details?: unknown;
-}) {
+}): Promise<ShipmentRecord | undefined> {
   const ledger = readLedger();
   const key = eventData.orderId || eventData.awbCode || eventData.shipmentId;
-  if (!key) return;
+  if (!key) return undefined;
 
   const now = new Date().toISOString();
   const existing = ledger[key] || {
@@ -81,21 +81,30 @@ export function recordShipmentEvent(eventData: {
   if (eventData.orderId) existing.orderId = eventData.orderId;
   if (eventData.shipmentId) existing.shipmentId = eventData.shipmentId;
 
-  existing.history.push({
-    event: eventData.eventType,
-    status: existing.status,
-    timestamp: now,
-    details: eventData.details,
-  });
+  const lastHistory = existing.history[existing.history.length - 1];
+  const isDuplicateRetry =
+    lastHistory &&
+    lastHistory.event === eventData.eventType &&
+    lastHistory.status === existing.status &&
+    Date.now() - new Date(lastHistory.timestamp).getTime() < 60_000;
+
+  if (!isDuplicateRetry) {
+    existing.history.push({
+      event: eventData.eventType,
+      status: existing.status,
+      timestamp: now,
+      details: eventData.details,
+    });
+  }
 
   const canonicalKey = existing.orderId || existing.awbCode || existing.shipmentId || key;
   ledger[canonicalKey] = existing;
 
   writeLedger(ledger);
 
-  // Asynchronously persist to Neon Postgres for durability across instances (BUG-08)
+  // Persist to Neon Postgres for durability across serverless instances (BUG-08)
   if (existing.orderId) {
-    void saveShippingOrderToNeon(existing.orderId, existing).catch((err) => {
+    await saveShippingOrderToNeon(existing.orderId, existing).catch((err) => {
       console.warn('[ShipmentLedger] Failed to sync shipping record to Neon:', err);
     });
   }
