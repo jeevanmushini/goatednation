@@ -250,6 +250,7 @@ export async function POST(req: NextRequest) {
             quantity: Number(i.quantity || i.units || 1),
             size: (i.size as string) || undefined,
             color: (i.color as string) || undefined,
+            image: typeof i.image === 'string' && i.image.trim() ? i.image.trim() : undefined,
           }));
           const computedSubtotal =
             emailItems.reduce((sum, i) => sum + i.price * i.quantity, 0) ||

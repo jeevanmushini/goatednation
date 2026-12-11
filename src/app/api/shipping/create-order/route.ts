@@ -302,12 +302,17 @@ export async function POST(req: NextRequest) {
           to: payload.email,
           orderId: finalOrderId,
           customerName: payload.customerName || 'Collector',
-          items: (authoritativeItems || []).map((i) => ({
-            title: i.name,
-            price: i.sellingPrice ?? ((i as Record<string, unknown>).selling_price as number) ?? 0,
-            quantity: i.units || 1,
-            size: i.sku?.includes('-') ? i.sku.split('-').pop() : undefined,
-          })),
+          items: (authoritativeItems || []).map((i) => {
+            const rec = i as unknown as Record<string, unknown>;
+            return {
+              title: i.name,
+              price: i.sellingPrice ?? (rec.selling_price as number) ?? 0,
+              quantity: i.units || 1,
+              size: (typeof rec.size === 'string' ? rec.size : undefined) || (i.sku?.includes('-') ? i.sku.split('-').pop() : undefined),
+              color: typeof rec.color === 'string' ? rec.color : undefined,
+              image: typeof rec.image === 'string' && rec.image.trim() ? rec.image.trim() : undefined,
+            };
+          }),
           subtotal: authoritativeSubtotal,
           shippingCharge: authoritativeShipping,
           discount: authoritativeDiscount,

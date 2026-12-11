@@ -43,7 +43,7 @@ export function getOrderConfirmationEmailHtml(params: OrderConfirmationParams): 
     shippingAddress,
   } = params;
 
-  const appUrl = process.env.NEXT_PUBLIC_APP_URL || process.env.SITE_URL || 'https://goatednation.com';
+  const appUrl = (process.env.NEXT_PUBLIC_APP_URL || process.env.SITE_URL || 'https://goatednation.com').replace(/\/+$/, '');
   const orderDate = new Date().toLocaleDateString('en-US', {
     month: 'short',
     day: 'numeric',
@@ -54,9 +54,12 @@ export function getOrderConfirmationEmailHtml(params: OrderConfirmationParams): 
   const itemsHtml = items
     .map((item) => {
       const itemTotal = (item.price || 0) * (item.quantity || 1);
-      const thumbnail =
-        item.image ||
-        'https://images.unsplash.com/photo-1578632767115-351597cf2477?w=150&auto=format&fit=crop&q=80';
+      const rawImg = (item.image || '').trim();
+      const thumbnail = rawImg
+        ? rawImg.startsWith('/')
+          ? `${appUrl}${rawImg}`
+          : rawImg
+        : `${appUrl}/images/placeholder-product.svg`;
 
       return `
         <tr>
