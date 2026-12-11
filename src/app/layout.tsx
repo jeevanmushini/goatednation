@@ -11,12 +11,13 @@ export const viewport: Viewport = {
 
 export const metadata: Metadata = {
   metadataBase: new URL('https://www.goatednation.com'),
+  applicationName: "GOATED NATION",
   title: "GOATED NATION | Premium Anime Streetwear",
   description:
     "Wear the culture. Premium heavyweight oversized anime streetwear, graphic tees, hoodies, and cargo pants inspired by modern Japanese aesthetics.",
   keywords: [
-    "goated nation",
-    "goated nation clothing",
+    "GOATED NATION",
+    "GOATED NATION clothing",
     "anime streetwear",
     "oversized tees",
     "anime hoodies",
@@ -24,6 +25,10 @@ export const metadata: Metadata = {
     "jujutsu kaisen hoodie",
     "berserk tee",
   ],
+  appleWebApp: {
+    capable: true,
+    title: "GOATED NATION",
+  },
   icons: {
     icon: [
       { url: '/favicon.ico' },
@@ -67,19 +72,31 @@ export const metadata: Metadata = {
 
 const jsonLd = {
   "@context": "https://schema.org",
-  "@type": "OnlineStore",
-  name: "GOATED NATION",
-  url: "https://www.goatednation.com",
-  logo: "https://www.goatednation.com/icon-512.png",
-  image: "https://www.goatednation.com/og-image.png",
-  description:
-    "Wear the culture. Premium heavyweight oversized anime streetwear, graphic tees, hoodies, and cargo pants inspired by modern Japanese aesthetics.",
-  brand: {
-    "@type": "Brand",
-    name: "GOATED NATION",
-    logo: "https://www.goatednation.com/icon-512.png",
-  },
-  sameAs: ["https://instagram.com/goatednation"],
+  "@graph": [
+    {
+      "@type": "WebSite",
+      "@id": "https://www.goatednation.com/#website",
+      name: "GOATED NATION",
+      alternateName: ["GOATEDNATION", "GOATED NATION STREETWEAR"],
+      url: "https://www.goatednation.com/",
+    },
+    {
+      "@type": "OnlineStore",
+      "@id": "https://www.goatednation.com/#store",
+      name: "GOATED NATION",
+      url: "https://www.goatednation.com/",
+      logo: "https://www.goatednation.com/icon-512.png",
+      image: "https://www.goatednation.com/og-image.png",
+      description:
+        "Wear the culture. Premium heavyweight oversized anime streetwear, graphic tees, hoodies, and cargo pants inspired by modern Japanese aesthetics.",
+      brand: {
+        "@type": "Brand",
+        name: "GOATED NATION",
+        logo: "https://www.goatednation.com/icon-512.png",
+      },
+      sameAs: ["https://instagram.com/goatednation"],
+    },
+  ],
 };
 
 export default function RootLayout({
